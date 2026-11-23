@@ -4,6 +4,7 @@
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
+#include <utility>
 #include <vector>
 
 #include <fmt/format.h>
@@ -17,6 +18,25 @@
 #include "storage/replica/replica.h"
 
 namespace adviskv::storage {
+
+ReplicaManager::ReplicaManager(const ReplicaRuntimeOptions& runtime)
+        : env_(std::make_shared<StorageEnv>(StorageEnvOptions{
+                  K_STORAGE_REPLICA_WORKER_COUNT,
+                  K_STORAGE_SNAPSHOT_IO_WORKER_COUNT,
+                  K_STORAGE_RAFT_RPC_WORKER_COUNT,
+                  runtime.raft_rpc_timeout_ms,
+          })),
+          runtime_options_(runtime),
+          meta_persist_(runtime_options_.data_dir) {}
+
+ReplicaManager::ReplicaManager(const std::string& data_dir, int32_t raft_rpc_timeout_ms)
+        : ReplicaManager(ReplicaRuntimeOptions{data_dir, raft_rpc_timeout_ms}) {}
+
+ReplicaManager::~ReplicaManager() {
+    if (raft_tick_task_) {
+        raft_tick_task_->stop();
+    }
+}
 
 ReplicaPtr ReplicaManager::get_replica_by_id(const ReplicaID& replica_id) const {
     std::shared_lock locker(mutex_);
@@ -49,28 +69,27 @@ Status ReplicaManager::add_replica(const ReplicaInitParam& param) {
     std::unique_lock locker(mutex_);
 
     if (replica_map_.count(replica_id)) {
-        LOG_INFO(
-                "[ReplicaManager] add_replica: replica already exists, "
-                "return OK, replica_id:{}, endpoint:{}",
-                replica_id.to_string(), param.local_endpoint.to_string());
+        LOG_INFO("[ReplicaManager] add_replica: replica already exists, return OK, replica_id:{}, endpoint:{}",
+                 replica_id.to_string(), param.local_endpoint.to_string());
         return Status::OK();
     }
 
     if (shard_primary_index_.count(shard_id)) {
-        return Status{StatusCode::ALREADY_EXIST, fmt::format("shard already exists on current node, "
-                                                             "table_id: {}, shard_index: {}",
-                                                             shard_id.table_id, shard_id.shard_index)};
+        return Status{StatusCode::ALREADY_EXIST,
+                      fmt::format("shard already exists on current node, table_id: {}, shard_index: {}",
+                                  shard_id.table_id, shard_id.shard_index)};
     }
 
     auto replica = std::make_shared<Replica>();
-    RETURN_IF_INVALID_STATUS(replica->init(filled_param))
-    if (!replica->needs_recover()) {
-        RETURN_IF_INVALID_STATUS(replica->start())
-    }
+    RETURN_IF_INVALID_STATUS(replica->open(filled_param, env_))
 
     ReplicaMetaPayload payload;
     payload.init_param = filled_param;
-    RETURN_IF_INVALID_STATUS(meta_persist_.save_replica_meta(payload))
+    Status save_status = meta_persist_.save_replica_meta(payload);
+    if (save_status.fail()) {
+        replica->shutdown();
+        return save_status;
+    }
 
     shard_primary_index_.insert({shard_id, replica_id});
     replica_map_.insert({replica_id, std::move(replica)});
@@ -87,11 +106,6 @@ Status ReplicaManager::delete_replica(const ReplicaID& replica_id) {
         replica_map_.erase(it);
     }
 
-    // 这里是因为，如果我们之前replica_map上删除了，但是持久化没有删除成功，我们也是不会在replica_map上添加回来的、
-    // 毕竟replica删除是因为table被删除了，我们总不能继续保留这个replica_map的索引。
-    // 所以就可能出现，replica_map上没有，但是持久化数据上还存在相关残留数据的情况，那当我们再次调用的时候，
-    // 就再调用一次persist上的delete。
-    // 不然就再也没有可能去清掉残留数据的机会了。
     return meta_persist_.delete_replica_data(replica_id);
 }
 
@@ -128,54 +142,34 @@ void ReplicaManager::start_tick() {
 
 void ReplicaManager::recover() {
     std::unique_lock locker(mutex_);
-    {
-        try {
-            std::filesystem::create_directories(runtime_options_.data_dir);
-        } catch (const std::filesystem::filesystem_error& e) {
-            LOG_WARN("create replica manager data dir failed: {}", e.what());
-        }
-
-        std::vector<std::filesystem::path> meta_paths = meta_persist_.scan_replica_meta_files();
-        for (const auto& meta_path : meta_paths) {
-            ReplicaMetaPayload payload;
-            Status status = meta_persist_.load_replica_meta(meta_path, payload);
-            if (status.fail()) {
-                LOG_WARN("load replica meta failed, path={}, msg={}", meta_path.string(), status.msg());
-                continue;
-            }
-            ReplicaInitParam& param = payload.init_param;
-            param = fill_param_runtime(param);
-            ShardID shard_id{param.replica_id.table_id, param.replica_id.shard_index};
-            if (replica_map_.count(param.replica_id) || shard_primary_index_.count(shard_id)) {
-                continue;
-            }
-
-            auto replica = std::make_shared<Replica>();
-            status = replica->init(param);
-            if (status.fail()) {
-                LOG_WARN("init recovered replica failed, path={}, msg={}", meta_path.string(), status.msg());
-                continue;
-            }
-            replica_map_[param.replica_id] = std::move(replica);
-            shard_primary_index_[shard_id] = param.replica_id;
-        }
+    try {
+        std::filesystem::create_directories(runtime_options_.data_dir);
+    } catch (const std::filesystem::filesystem_error& e) {
+        LOG_WARN("create replica manager data dir failed: {}", e.what());
     }
 
-    for (const auto& [_, replica] : replica_map_) {
-        if (!replica->needs_recover()) {
+    std::vector<std::filesystem::path> meta_paths = meta_persist_.scan_replica_meta_files();
+    for (const auto& meta_path : meta_paths) {
+        ReplicaMetaPayload payload;
+        Status status = meta_persist_.load_replica_meta(meta_path, payload);
+        if (status.fail()) {
+            LOG_WARN("load replica meta failed, path={}, msg={}", meta_path.string(), status.msg());
             continue;
         }
-        Status status = replica->recover();
-        if (status.fail()) {
-            LOG_WARN("replica recover failed, table_id={}, shard_index={}", replica->shard_id_.table_id,
-                     replica->shard_id_.shard_index);
+        ReplicaInitParam param = fill_param_runtime(payload.init_param);
+        ShardID shard_id{param.replica_id.table_id, param.replica_id.shard_index};
+        if (replica_map_.count(param.replica_id) || shard_primary_index_.count(shard_id)) {
             continue;
         }
-        status = replica->start();
+
+        auto replica = std::make_shared<Replica>();
+        status = replica->open(param, env_);
         if (status.fail()) {
-            LOG_WARN("replica start failed, table_id={}, shard_index={}", replica->shard_id_.table_id,
-                     replica->shard_id_.shard_index);
+            LOG_WARN("open recovered replica failed, path={}, msg={}", meta_path.string(), status.msg());
+            continue;
         }
+        replica_map_[param.replica_id] = std::move(replica);
+        shard_primary_index_[shard_id] = param.replica_id;
     }
     LOG_INFO("all replicas recovered");
 }

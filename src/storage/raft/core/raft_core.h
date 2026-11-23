@@ -13,6 +13,7 @@
 #include "storage/raft/raft_election.h"
 #include "storage/raft/raft_log.h"
 #include "storage/raft/raft_membership.h"
+#include "storage/raft/raft_read_only.h"
 #include "storage/raft/raft_replication.h"
 
 namespace adviskv::storage {
@@ -87,10 +88,8 @@ public:
     Status ensure_add_learner(const PeerMember& member, RaftEffects& effects);
     Status ensure_remove_member(const ReplicaID& replica_id, RaftEffects& effects);
 
-    // 读之前先向多数派确认 Leader 身份，不然被隔离的旧 Leader 可能返回旧数据。
-    Status build_read_quorum_check(RaftEffects& effects, LogIndex& read_index, Term& read_term,
-                                  std::vector<ReplicaID>& voter_ids, uint64 read_quorum_seq);
-    Status confirm_read_index(LogIndex read_index, Term read_term) const;
+    Status start_read(uint64_t read_id, RaftEffects& effects);
+    void cancel_read(uint64_t read_id);
 
     ///////////////////////////////////////
     // 测试用的入口
@@ -147,6 +146,7 @@ private:
     RaftApply raft_apply_;
     RaftMembership membership_;
     RaftReplication replication_;
+    RaftReadOnly read_only_;
 
     TickTrigger election_tick_trigger_;
     TickTrigger heartbeat_tick_trigger_;

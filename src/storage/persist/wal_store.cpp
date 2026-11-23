@@ -183,13 +183,13 @@ Status WalStore::read_wal_from_disk(const std::string& path, WalReadResult& resu
             result.error_msg = read_status.msg().empty() ? "wal record decode failure" : read_status.msg();
             break;
         }
-        LOG_DEBUG("entry term:{}, index:{}, op_type:{} ", entry.term, entry.index, static_cast<int32>(entry.op_type))
+        LOG_DEBUG("entry term:{}, index:{}, op_type:{} ", entry.term, entry.index, static_cast<int32>(entry.op_type));
         if (has_prev_index && entry.index != prev_index + 1) {
             result.error = true;
             result.error_msg = fmt::format("wal index is not continuous, prev={}, current={}", prev_index, entry.index);
             break;
         }
-        LOG_DEBUG("enry key:{}, value:{}", entry.key, entry.value)
+        LOG_DEBUG("enry key:{}, value:{}", entry.key, entry.value);
         result.entries.push_back(std::move(entry));
         prev_index = result.entries.back().index;
         has_prev_index = true;

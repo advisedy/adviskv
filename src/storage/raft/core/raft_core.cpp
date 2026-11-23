@@ -111,11 +111,10 @@ void RaftCore::step_down_if_become_non_member() {
         return;
     }
     clear_recent_leader_active();
+    read_only_.clear();
     if (!election_.is_follower()) {
         election_.become_follower(election_.current_term());
     }
-    // self 已经不在 raft membership 里
-    // 了，不应继续参与心跳或选举节奏
     heartbeat_tick_trigger_.stop();
     election_tick_trigger_.stop();
 }

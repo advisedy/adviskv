@@ -25,11 +25,12 @@ Status MapEngine::put(const Key& key, const Value& value) {
 
 Status MapEngine::get(const Key& key, Value& value) {
     std::shared_lock lock(map_mutex_);
-    if (!map_.count(key)) {
+    auto it = map_.find(key);
+    if (it == map_.end()) {
         LOG_DEBUG("key = {}, not found", key);
         return Status{StatusCode::KEY_NOT_FOUND, fmt::format("key = {} not found", key)};
     }
-    value = map_[Key(key)];
+    value = it->second;
     return Status::OK();
 }
 

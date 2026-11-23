@@ -164,7 +164,7 @@ void RaftCore::handle_append_entries(const AppendEntriesParam& param, AppendEntr
     LOG_DEBUG(
             "[RaftCore Append] handle_append_entries: clear election_tick_trigger, "
             "cur_cnt:{}, limit_cnt:{}",
-            election_tick_trigger_.get_cur_cnt(), election_tick_trigger_.get_limit_cnt())
+            election_tick_trigger_.get_cur_cnt(), election_tick_trigger_.get_limit_cnt());
 
     if (param.prev_log_index > 0) {
         if (param.prev_log_index < raft_log_.snapshot_index()) {
@@ -196,7 +196,7 @@ void RaftCore::handle_append_entries(const AppendEntriesParam& param, AppendEntr
                 "replica_id:{}, term:{}, prev_log_index:{}, prev_log_term:{}, "
                 "leader_commit:{}",
                 param.from_replica_id.to_string(), param.term, param.prev_log_index, param.prev_log_term,
-                param.leader_commit)
+                param.leader_commit);
     } else {
         RaftLog::AppendEntriesResult append_result;
         {
@@ -218,7 +218,7 @@ void RaftCore::handle_append_entries(const AppendEntriesParam& param, AppendEntr
         LOG_DEBUG(
                 "[RaftCore Append] handle_append_entries: effects finish, "
                 "effect:{}",
-                effects.to_string())
+                effects.to_string());
     }
 
     // 不管是否有entry，也就是不管是日志追加还是心跳，都会需要更新commit_idx
@@ -241,6 +241,14 @@ Status RaftCore::handle_append_response(const ReplicaID& from, const AppendEntri
         ADVISKV_METRICS_COUNTER("storage_raft_handle_append_response_higher_term");
         become_follower(result.term, effects);
         return Status::NOT_LEADER("higher term");
+    }
+
+    if (sent_param.read_id != 0) {
+        if (sent_param.term != election_.current_term() || !election_.is_leader()) {
+            return Status::OK();
+        }
+        read_only_.on_ack(sent_param.read_id, from, result.term, effects.confirmed_reads);
+        return Status::OK();
     }
 
     if (sent_param.term != election_.current_term()) {

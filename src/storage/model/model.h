@@ -126,12 +126,7 @@ struct AppendEntriesParam {
     LogIndex prev_log_index;
     Term prev_log_term;
     LogIndex leader_commit;
-    // 读多数派确认的轮次标识。0 = 普通复制；>0 = 这条 AppendEntries 是某次
-    // ReadIndex 的多数派检查（心跳形式、空 entries），取值是该读的 read_seq。
-    // 响应走 ReadQuorumResponseEvent 计票路径，不推进复制的 next/match index。
-    // 只在发送端内存里用，不上线路。计票时要求轮次匹配，不然上一轮检查或
-    // 旧心跳的迟到响应可能被当成本轮多数派确认。
-    uint64 read_quorum_seq{0};
+    uint64_t read_id{0};
 };
 
 struct AppendEntriesResult {
@@ -195,11 +190,26 @@ struct RaftMessage {
 
 using RaftMessageOr = Optional<RaftMessage>;
 
+struct ConfirmedRead {
+    uint64_t read_id{0};
+    LogIndex read_index{0};
+};
+
+struct ApplyResult {
+    Status status{Status::OK()};
+    Status op_status{Status::OK()};
+
+    bool ok() const { return status.ok(); }
+    bool fail() const { return status.fail(); }
+};
+
 struct RaftEffects {
     Optional<RaftMeta> hard_state;
     std::vector<LogEntry> entries_to_append;
     Optional<std::vector<LogEntry>> entries_to_rewrite;
     std::vector<RaftMessage> messages;
+    std::vector<ConfirmedRead> confirmed_reads;
+    std::vector<uint64_t> aborted_reads;
 
     std::string to_string() const {
         std::string result = fmt::format(

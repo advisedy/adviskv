@@ -1,23 +1,30 @@
 #include "storage/raft/core/raft_core.h"
 
+#include <utility>
+#include <vector>
+
 namespace adviskv::storage {
 
 bool RaftCore::has_committed_current_term_entry() const {
     return raft_apply_.has_committed_current_term_entry(election_.current_term());
 }
 
-Status RaftCore::build_read_quorum_check(RaftEffects& effects, LogIndex& read_index, Term& read_term,
-                                       std::vector<ReplicaID>& voter_ids, uint64 read_quorum_seq) {
+Status RaftCore::start_read(uint64_t read_id, RaftEffects& effects) {
     RETURN_IF_INVALID_STATUS(ensure_readable_leader())
 
-    read_term = election_.current_term();
-    read_index = raft_apply_.commit_index();
+    const Term read_term = election_.current_term();
+    const LogIndex read_index = raft_apply_.commit_index();
 
-    voter_ids.clear();
+    std::vector<ReplicaID> voter_ids;
     for (const RaftMember& member : membership_.raft_members()) {
         if (is_raft_voter(member.member_type)) {
             voter_ids.push_back(member.peer.replica_id);
         }
+    }
+
+    if (read_only_.start_read(read_id, read_index, read_term, std::move(voter_ids), self_id_,
+                              effects.confirmed_reads)) {
+        return Status::OK();
     }
 
     const LogIndex prev_log_index = raft_log_.last_log_index();
@@ -32,8 +39,8 @@ Status RaftCore::build_read_quorum_check(RaftEffects& effects, LogIndex& read_in
         param.term = read_term;
         param.prev_log_index = prev_log_index;
         param.prev_log_term = prev_log_term;
-        param.leader_commit = raft_apply_.commit_index();
-        param.read_quorum_seq = read_quorum_seq;
+        param.leader_commit = read_index;
+        param.read_id = read_id;
 
         RaftMessage msg;
         msg.type = RaftMessageType::APPEND_ENTRIES;
@@ -44,16 +51,6 @@ Status RaftCore::build_read_quorum_check(RaftEffects& effects, LogIndex& read_in
     return Status::OK();
 }
 
-Status RaftCore::confirm_read_index(LogIndex read_index, Term read_term) const {
-    RETURN_IF_INVALID_STATUS(ensure_readable_leader())
-
-    if (read_term != election_.current_term()) {
-        return Status::NOT_LEADER("leader term changed during read");
-    }
-    if (raft_apply_.commit_index() < read_index) {
-        return Status::READ_INDEX_NOT_READY("commit index moved behind read index");
-    }
-    return Status::OK();
-}
+void RaftCore::cancel_read(uint64_t read_id) { read_only_.cancel(read_id); }
 
 }  // namespace adviskv::storage

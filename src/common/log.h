@@ -38,17 +38,17 @@ private:
     bool init_flag_{false};
 };
 
-#define LOG_DEBUG(...)                                                                                         \
-    adviskv::Logger::get_instance().get_logger()->log(spdlog::source_loc{__FILE__, __LINE__, SPDLOG_FUNCTION}, \
-                                                      spdlog::level::debug, __VA_ARGS__);
-#define LOG_INFO(...)                                                                                          \
-    adviskv::Logger::get_instance().get_logger()->log(spdlog::source_loc{__FILE__, __LINE__, SPDLOG_FUNCTION}, \
-                                                      spdlog::level::info, __VA_ARGS__);
-#define LOG_WARN(...)                                                                                          \
-    adviskv::Logger::get_instance().get_logger()->log(spdlog::source_loc{__FILE__, __LINE__, SPDLOG_FUNCTION}, \
-                                                      spdlog::level::warn, __VA_ARGS__);
-#define LOG_ERROR(...)                                                                                         \
-    adviskv::Logger::get_instance().get_logger()->log(spdlog::source_loc{__FILE__, __LINE__, SPDLOG_FUNCTION}, \
-                                                      spdlog::level::err, __VA_ARGS__);
+#define ADVISKV_LOG_AT(level, ...)                                                                                   \
+    do {                                                                                                             \
+        auto adviskv_logger_ = adviskv::Logger::get_instance().get_logger();                                         \
+        if (adviskv_logger_->should_log(level)) {                                                                    \
+            adviskv_logger_->log(spdlog::source_loc{__FILE__, __LINE__, SPDLOG_FUNCTION}, (level), __VA_ARGS__);     \
+        }                                                                                                            \
+    } while (false)
+
+#define LOG_DEBUG(...) ADVISKV_LOG_AT(spdlog::level::debug, __VA_ARGS__)
+#define LOG_INFO(...) ADVISKV_LOG_AT(spdlog::level::info, __VA_ARGS__)
+#define LOG_WARN(...) ADVISKV_LOG_AT(spdlog::level::warn, __VA_ARGS__)
+#define LOG_ERROR(...) ADVISKV_LOG_AT(spdlog::level::err, __VA_ARGS__)
 
 }  // namespace adviskv

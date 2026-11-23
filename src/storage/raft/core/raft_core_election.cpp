@@ -23,6 +23,7 @@ void RaftCore::become_pre_candidate(RaftEffects& effects) {
     if (election_.is_leader()) return;
 
     clear_recent_leader_active();
+    read_only_.abort_all(effects.aborted_reads);
     ReplicaRole old_role = election_.role();
     election_.become_pre_candidate();
     LOG_INFO(
@@ -61,6 +62,7 @@ void RaftCore::become_candidate(RaftEffects& effects) {
     if (ensure_ready().fail()) return;
     if (!membership_.is_voter(self_id_)) return;
     clear_recent_leader_active();
+    read_only_.abort_all(effects.aborted_reads);
     Term previous_term = election_.current_term();
     election_.become_candidate();
     LOG_INFO(
@@ -348,6 +350,7 @@ void RaftCore::become_follower(Term later_term, RaftEffects& effects) {
              self_id_.to_string(), to<int32>(election_.role()), election_.current_term(), later_term);
 
     clear_recent_leader_active();
+    read_only_.abort_all(effects.aborted_reads);
     heartbeat_tick_trigger_.stop();
     election_tick_trigger_.reset();
 

@@ -1,31 +1,27 @@
 #pragma once
 
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <shared_mutex>
+#include <string>
 #include <unordered_map>
-
-#include <google/protobuf/stubs/port.h>
+#include <vector>
 
 #include "common/constants.h"
 #include "common/status.h"
 #include "storage/persist/replica_meta_persist_engine.h"
 #include "storage/raft/raft_background_task.h"
 #include "storage/replica/replica.h"
+#include "storage/runtime/storage_env.h"
+
 namespace adviskv::storage {
 
 class ReplicaManager {
 public:
-    explicit ReplicaManager(ReplicaRuntimeOptions runtime)
-            : runtime_options_(std::move(runtime)), meta_persist_(runtime_options_.data_dir) {}
-    ReplicaManager(std::string data_dir, int32 raft_rpc_timeout_ms = K_DEFAULT_RAFT_RPC_TIMEOUT_MS)
-            : ReplicaManager(ReplicaRuntimeOptions{std::move(data_dir), raft_rpc_timeout_ms}) {}
-    ~ReplicaManager() {
-        if (raft_tick_task_) {
-            raft_tick_task_->stop();
-        }
-    }
+    explicit ReplicaManager(const ReplicaRuntimeOptions& runtime);
+    ReplicaManager(const std::string& data_dir, int32_t raft_rpc_timeout_ms = K_DEFAULT_RAFT_RPC_TIMEOUT_MS);
+    ~ReplicaManager();
+
     ReplicaPtr get_replica_by_id(const ReplicaID& replica_id) const;
     ReplicaPtr get_replica_by_shard(const ShardID& shard_id) const;
     Status add_replica(const ReplicaInitParam& param);
@@ -41,6 +37,7 @@ private:
     ReplicaInitParam fill_param_runtime(ReplicaInitParam param) const;
 
     mutable std::shared_mutex mutex_;
+    std::shared_ptr<StorageEnv> env_;
     std::unordered_map<ReplicaID, ReplicaPtr, ReplicaIDHash> replica_map_;
     std::unordered_map<ShardID, ReplicaID, ShardIDHash> shard_primary_index_;
 
