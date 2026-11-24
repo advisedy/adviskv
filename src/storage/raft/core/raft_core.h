@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -27,8 +26,8 @@ public:
     void tick(RaftEffects& effects);
 
     // propose
-    std::pair<Status, LogIndex> propose(const ProposeParam& param, RaftEffects& effects);
-    std::vector<std::pair<Status, LogIndex>> propose_batch(const std::vector<ProposeParam>& params,
+    std::pair<Status, LogIndex> propose(const WriteProposal& proposal, RaftEffects& effects);
+    std::vector<std::pair<Status, LogIndex>> propose_batch(const std::vector<WriteProposal>& proposals,
                                                            RaftEffects& effects);
 
     // 处理别的 replica 发过来的 Raft RPC 请求
@@ -61,9 +60,7 @@ public:
     bool is_recovering() const;
 
     // apply 相关的推进
-    std::vector<LogEntry> extract_committed_entries(size_t budget_entries = static_cast<size_t>(-1),
-                                                    size_t budget_bytes = 0, bool* has_more = nullptr);
-    const LogEntry* find_request(const std::string& request_id) const;
+    const LogEntry* next_committed_entry() const;
     void advance_last_applied(LogIndex applied);
     Status apply_config_entry(const LogEntry& entry);
 
@@ -128,10 +125,8 @@ private:
     void send_pre_vote_to(const PeerMember& member, RaftEffects& effects);
     void step_down_if_become_non_member();
 
-    // 日志复制相关
-    LogIndex append_new_entry(const ProposeParam& param, RaftEffects& effects);
-
-    Status validate_proposal(const ProposeParam& param) const;
+    LogIndex append_entry(LogEntry entry, RaftEffects& effects);
+    Status propose_config_entry(LogEntry entry, RaftEffects& effects);
     void try_update_commit_index(RaftEffects& effects);
     void broadcast_append_entries(RaftEffects& effects);
 

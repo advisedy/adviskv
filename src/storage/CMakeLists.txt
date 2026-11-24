@@ -1,21 +1,18 @@
 set(STORAGE_LIB_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/node_agent/node_agent.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/replica_executor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/raft_transport.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/runtime/storage_env.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/replica/pending_requests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/replica/raw_replica.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/replica/replica.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/replica/replica_manager.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/replica/replica_loop.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/replica/proposal_tracker.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/replica/read_tracker.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/replica/raft_step.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/replica/replica_message_dispatcher.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/replica/snapshot_tracker.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/replica/snapshot_writer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/raft/raft_apply.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/raft/raft_log.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/raft/raft_membership.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/raft/raft_election.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/raft/raft_read_only.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/raft/raft_replication.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/raft/raft_sender.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/raft/grpc_raft_rpc_transport.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/raft/raft_background_task.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/raft/core/raft_core.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/raft/core/raft_core_election.cpp
@@ -23,6 +20,7 @@ set(STORAGE_LIB_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/raft/core/raft_core_snapshot.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/raft/core/raft_core_recovery.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/raft/core/raft_core_read.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/raft/state_machine/request_history.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/raft/state_machine/kv_state_machine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/engine/map_engine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/persist/persist_engine.cpp

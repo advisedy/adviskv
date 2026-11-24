@@ -1,54 +1,31 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "common/constants.h"
 #include "common/model/model.h"
+#include "common/status.h"
 
 namespace adviskv::storage {
+
+using WriteCallback = std::function<void(const Status&)>;
+using ReadCallback = std::function<void(const Status&, Value)>;
 
 struct WriteProposal {
     WriteOpType op{WriteOpType::NONE};
     Key key;
     Value value;
-    std::string request_id;
     Value expected;
+    std::string request_id;
 };
 
-struct NoopProposal {};
-
-struct ConfigChangeProposal {
-    WriteOpType op{WriteOpType::NONE};
-    PeerMember member;  // 当是ADD_LEARNER的时候用这个字段，否则使用下面的replica_id字段
-    ReplicaID target_replica_id;
-};
-
-struct ProposeParam {
-    std::variant<WriteProposal, NoopProposal, ConfigChangeProposal> payload;
-
-    static ProposeParam write(WriteOpType op, Key key, Value value, std::string request_id = {},
-                              Value expected = {}) {
-        return ProposeParam{
-                WriteProposal{op, std::move(key), std::move(value), std::move(request_id), std::move(expected)}};
-    }
-
-    static ProposeParam noop() { return ProposeParam{NoopProposal{}}; }
-
-    static ProposeParam add_learner(PeerMember member) {
-        return ProposeParam{ConfigChangeProposal{WriteOpType::ADD_LEARNER, std::move(member), ReplicaID{}}};
-    }
-
-    static ProposeParam promote_voter(ReplicaID replica_id) {
-        return ProposeParam{ConfigChangeProposal{WriteOpType::PROMOTE_VOTER, PeerMember{}, replica_id}};
-    }
-
-    static ProposeParam remove_member(ReplicaID replica_id) {
-        return ProposeParam{ConfigChangeProposal{WriteOpType::REMOVE_MEMBER, PeerMember{}, replica_id}};
-    }
+struct WriteRequest {
+    WriteProposal proposal;
+    WriteCallback callback;
 };
 
 struct PutParam {

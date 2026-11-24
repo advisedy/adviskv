@@ -1,7 +1,5 @@
 #pragma once
 
-#include <vector>
-
 #include "common/model/model.h"
 #include "storage/model/model.h"
 
@@ -21,8 +19,7 @@ public:
     void advance_last_applied(LogIndex applied);
     void install_snapshot(LogIndex snapshot_index);
 
-    std::vector<LogEntry> extract_committed_entries(size_t budget_entries, size_t budget_bytes,
-                                                    bool& has_more) const;
+    const LogEntry* next_committed_entry() const;
     bool has_committed_current_term_entry(Term current_term) const;
 
 private:

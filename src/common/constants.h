@@ -66,11 +66,11 @@ inline constexpr int32_t K_REPLICA_READ_TIMEOUT_MS = 2000;
 // 每批处理的写操作数量上限
 inline constexpr std::size_t K_REPLICA_MAX_PROPOSAL_BATCH_SIZE = 64;
 
-// 每批apply的日志条数上限
-inline constexpr std::size_t K_REPLICA_INLINE_APPLY_BATCH_SIZE = 256;
+inline constexpr std::size_t K_STORAGE_REPLICA_WORKER_COUNT = 4;
 
-// 每个副本发送 Raft RPC 的 worker 线程数
-inline constexpr std::size_t K_REPLICA_RAFT_RPC_WORKER_COUNT = 8;
+inline constexpr std::size_t K_STORAGE_SNAPSHOT_IO_WORKER_COUNT = 2;
+
+inline constexpr std::size_t K_STORAGE_RAFT_RPC_WORKER_COUNT = 8;
 
 ////////////////////////////////////////////////////////////
 // Meta

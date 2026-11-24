@@ -2,14 +2,12 @@
 
 #include <algorithm>
 #include <utility>
-#include <variant>
 
 #include <fmt/format.h>
 
 #include "common/log.h"
 #include "common/metrics/metrics.h"
 #include "common/model/model.h"
-#include "storage/model/param.h"
 
 namespace adviskv::storage {
 
@@ -54,34 +52,6 @@ const LogEntry* RaftLog::entry_at(LogIndex index) const {
     return &log_entries_[offset];
 }
 
-void RaftLog::index_request_id(const LogEntry& entry) {
-    if (entry.request_id.empty()) {
-        return;
-    }
-    if (!is_kv_write_op(entry.op_type)) {
-        return;
-    }
-    request_index_.emplace(entry.request_id, entry.index);
-}
-
-void RaftLog::rebuild_request_index() {
-    request_index_.clear();
-    for (const LogEntry& entry : log_entries_) {
-        index_request_id(entry);
-    }
-}
-
-const LogEntry* RaftLog::find_request(const std::string& request_id) const {
-    if (request_id.empty()) {
-        return nullptr;
-    }
-    auto it = request_index_.find(request_id);
-    if (it == request_index_.end()) {
-        return nullptr;
-    }
-    return entry_at(it->second);
-}
-
 std::vector<LogEntry> RaftLog::entries_from(LogIndex index) const {
     return entries_from(index, last_log_index() - index + 1);
 }
@@ -104,28 +74,11 @@ std::vector<LogEntry> RaftLog::entries_from(LogIndex index, int64 max_count) con
     return entries;
 }
 
-LogIndex RaftLog::append_new_entry(Term term, const ProposeParam& param) {
-    LogEntry entry;
+LogIndex RaftLog::append_entry(Term term, LogEntry entry) {
     entry.term = term;
     entry.index = last_log_index() + 1;
-
-    if (const auto* write = std::get_if<WriteProposal>(&param.payload)) {
-        entry.op_type = write->op;
-        entry.key = write->key;
-        entry.value = write->value;
-        entry.expected = write->expected;
-        entry.request_id = write->request_id;
-    } else if (const auto* config = std::get_if<ConfigChangeProposal>(&param.payload)) {
-        entry.op_type = config->op;
-        entry.config_member = config->member;
-        entry.config_replica_id = config->target_replica_id;
-    } else {
-        entry.op_type = WriteOpType::NONE;
-    }
-
-    LogIndex new_index = entry.index;
+    const LogIndex new_index = entry.index;
     log_entries_.push_back(std::move(entry));
-    index_request_id(log_entries_.back());
     return new_index;
 }
 
@@ -133,65 +86,72 @@ Status RaftLog::append_entries_from_leader(const std::vector<LogEntry>& entries,
     result = {};
     if (entries.empty()) return Status::OK();
 
-    std::vector<LogEntry> updated_entries;
-    {
-        ADVISKV_METRICS_TIMER("storage_raft_log_copy_entries");
-        updated_entries = log_entries_;
-    }
-    std::vector<LogEntry> new_entries;
-    bool need_rewrite_wal = false;
-
-    auto updated_last_log_index = [&]() -> LogIndex {
-        if (updated_entries.empty()) return snapshot_index_;
-        return updated_entries.back().index;
-    };
-
-    auto updated_get_term = [&](LogIndex index) -> Term {
-        if (index == 0) return 0;
-        if (index < snapshot_index_) return 0;
-        if (index == snapshot_index_) return snapshot_term_;
-        int64_t offset = index_to_offset(index);
-        if (offset < 0 || offset >= static_cast<int64_t>(updated_entries.size())) {
-            return 0;
-        }
-        return updated_entries[offset].term;
-    };
+    size_t conflict_pos = entries.size();
+    LogIndex virtual_last = last_log_index();
 
     {
         ADVISKV_METRICS_TIMER("storage_raft_log_merge_entries");
-        for (const LogEntry& entry : entries) {
+        for (size_t i = 0; i < entries.size(); ++i) {
+            const LogEntry& entry = entries[i];
             LogIndex index = entry.index;
 
-            if (index <= snapshot_index_) continue;
+            if (index <= snapshot_index_) {
+                continue;
+            }
 
-            if (index <= updated_last_log_index()) {
-                if (updated_get_term(index) != entry.term) {
-                    updated_entries.resize(index_to_offset(index));
-                    updated_entries.push_back(entry);
-                    new_entries.push_back(entry);
-                    need_rewrite_wal = true;
+            if (conflict_pos == entries.size()) {
+                if (index <= virtual_last) {
+                    if (index <= last_log_index()) {
+                        if (term_at(index) != entry.term) {
+                            conflict_pos = i;
+                            virtual_last = index;
+                        }
+                    } else {
+                        return Status::ERROR(
+                                fmt::format("raft log append entries found duplicate index after tail, last_log_index={}, entry_index={}",
+                                            virtual_last, index));
+                    }
+                } else if (index == virtual_last + 1) {
+                    virtual_last = index;
+                } else {
+                    return Status::ERROR(
+                            fmt::format("raft log append entries found gap, last_log_index={}, entry_index={}",
+                                        virtual_last, index));
                 }
-            } else if (index == updated_last_log_index() + 1) {
-                updated_entries.push_back(entry);
-                new_entries.push_back(entry);
             } else {
-                return Status::ERROR(
-                        fmt::format("raft log append entries found gap, last_log_index={}, "
-                                    "entry_index={}",
-                                    updated_last_log_index(), index));
+                if (index == virtual_last + 1) {
+                    virtual_last = index;
+                } else {
+                    return Status::ERROR(
+                            fmt::format("raft log append entries found gap, last_log_index={}, entry_index={}",
+                                        virtual_last, index));
+                }
             }
         }
     }
 
-    if (!new_entries.empty()) {
-        if (need_rewrite_wal) {
-            result.entries_to_rewrite = updated_entries;
-        } else {
-            result.entries_to_append = std::move(new_entries);
+    if (conflict_pos < entries.size()) {
+        LogIndex conflict_index = entries[conflict_pos].index;
+        log_entries_.resize(index_to_offset(conflict_index));
+        for (size_t i = conflict_pos; i < entries.size(); ++i) {
+            if (entries[i].index <= snapshot_index_) {
+                continue;
+            }
+            log_entries_.push_back(entries[i]);
         }
-        log_entries_ = std::move(updated_entries);
-        rebuild_request_index();
+        result.entries_to_rewrite = log_entries_;
+        return Status::OK();
     }
+
+    LogIndex current_last = last_log_index();
+    for (const LogEntry& entry : entries) {
+        if (entry.index <= current_last) {
+            continue;
+        }
+        log_entries_.push_back(entry);
+        result.entries_to_append.push_back(entry);
+    }
+
     return Status::OK();
 }
 
@@ -220,7 +180,6 @@ Status RaftLog::truncate(LogIndex new_snapshot_index) {
 
     snapshot_index_ = new_snapshot_index;
     snapshot_term_ = new_snapshot_term;
-    rebuild_request_index();
     return Status::OK();
 }
 
@@ -251,14 +210,10 @@ RaftLog::InstallSnapshotResult RaftLog::install_snapshot(LogIndex new_snapshot_i
     snapshot_index_ = new_snapshot_index;
     snapshot_term_ = new_snapshot_term;
     log_entries_ = result.retained_entries;
-    rebuild_request_index();
 
     return result;
 }
 
-void RaftLog::update_entries(const std::vector<LogEntry>& entries) {
-    log_entries_ = entries;
-    rebuild_request_index();
-}
+void RaftLog::update_entries(const std::vector<LogEntry>& entries) { log_entries_ = entries; }
 
 }  // namespace adviskv::storage

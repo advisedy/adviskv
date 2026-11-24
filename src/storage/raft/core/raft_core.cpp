@@ -94,15 +94,7 @@ Status RaftCore::ensure_readable_leader() const {
 
 void RaftCore::record_hard_state(RaftEffects& effects) const { effects.hard_state = election_.hard_state(); }
 
-std::vector<LogEntry> RaftCore::extract_committed_entries(size_t budget_entries, size_t budget_bytes, bool* has_more) {
-    bool unused_has_more = false;
-    bool& has_more_ref = has_more != nullptr ? *has_more : unused_has_more;
-    return raft_apply_.extract_committed_entries(budget_entries, budget_bytes, has_more_ref);
-}
-
-const LogEntry* RaftCore::find_request(const std::string& request_id) const {
-    return raft_log_.find_request(request_id);
-}
+const LogEntry* RaftCore::next_committed_entry() const { return raft_apply_.next_committed_entry(); }
 
 void RaftCore::advance_last_applied(LogIndex applied) { raft_apply_.advance_last_applied(applied); }
 

@@ -6,7 +6,6 @@
 
 #include "common/constants.h"
 #include "common/log.h"
-#include "common/metrics/metrics.h"
 #include "storage/model/model.h"
 #include "storage/raft/raft_log.h"
 
@@ -17,139 +16,36 @@ RaftReplication::RaftReplication(const ReplicaID& self_id, const RaftMembership&
         : self_id_(self_id), membership_(membership), raft_log_(raft_log), raft_apply_(raft_apply) {
     for (const PeerMember& member : membership_.peer_members()) {
         if (member.replica_id == self_id_) continue;
-        if (!match_index_.count(member.replica_id)) {
-            match_index_[member.replica_id] = 0;
-        }
-        if (!snapshot_watermark_.count(member.replica_id)) {
-            snapshot_watermark_[member.replica_id] = 0;
-        }
-        if (!inflight_snapshot_index_.count(member.replica_id)) {
-            inflight_snapshot_index_[member.replica_id] = 0;
-        }
+        peers_.emplace(member.replica_id, PeerProgress{});
     }
 }
 
-
-LogIndex RaftReplication::get_next_index(ReplicaID replica_id) const {
-    auto it = next_index_.find(replica_id);
-    if (it == next_index_.end()) {
-        return 0;
-    }
-    return it->second;
+const RaftReplication::PeerProgress* RaftReplication::find_progress(const ReplicaID& replica_id) const {
+    auto it = peers_.find(replica_id);
+    return it != peers_.end() ? &it->second : nullptr;
 }
-
-void RaftReplication::update_next_index(ReplicaID replica_id, LogIndex log_index) {
-    next_index_[replica_id] = log_index;
-}
-
-LogIndex RaftReplication::get_match_index(ReplicaID replica_id) const {
-    auto it = match_index_.find(replica_id);
-    if (it == match_index_.end()) {
-        return 0;
-    }
-    return it->second;
-}
-
-void RaftReplication::update_match_index(ReplicaID replica_id, LogIndex log_index) {
-    match_index_[replica_id] = log_index;
-}
-
-void RaftReplication::reset_peer_progress_for_leader(const RaftMembership& membership, LogIndex last_log_index) {
-    next_index_.clear();
-    match_index_.clear();
-    snapshot_watermark_.clear();
-    inflight_snapshot_index_.clear();
-    for (const PeerMember& member : membership.peer_members()) {
-        if (member.replica_id == self_id_) continue;
-        next_index_[member.replica_id] = last_log_index + 1;
-        match_index_[member.replica_id] = 0;
-        snapshot_watermark_[member.replica_id] = 0;
-        inflight_snapshot_index_[member.replica_id] = 0;
-    }
-}
-
-void RaftReplication::update_snapshot_watermark(const ReplicaID& replica_id, LogIndex snapshot_watermark) {
-    {
-        LogIndex old_watermark = get_snapshot_watermark(replica_id);
-        LogIndex old_match = get_match_index(replica_id);
-        LogIndex old_next = get_next_index(replica_id);
-
-        LogIndex new_watermark = std::max(old_watermark, snapshot_watermark);
-        LogIndex new_match = std::max(old_match, snapshot_watermark);
-        LogIndex new_next = std::max(old_next, snapshot_watermark + 1);
-
-        LOG_DEBUG(
-                "[Raft PeerProgress] update snapshot watermark, replica_id:{}, "
-                "snapshot_watermark:[old:{}, new:{}], match_index:[old:{}, "
-                "new:{}], "
-                "next_index:[old:{}, new:{}]",
-                replica_id.to_string(), old_watermark, new_watermark, old_match, new_match, old_next, new_next);
-    }
-
-    snapshot_watermark_[replica_id] = std::max(get_snapshot_watermark(replica_id), snapshot_watermark);
-    match_index_[replica_id] = std::max(get_match_index(replica_id), snapshot_watermark);
-    next_index_[replica_id] = std::max(get_next_index(replica_id), snapshot_watermark + 1);
-}
-
-LogIndex RaftReplication::get_snapshot_watermark(ReplicaID replica_id) const {
-    if (auto it = snapshot_watermark_.find(replica_id); it != snapshot_watermark_.end()) {
-        return it->second;
-    }
-    return 0;
-}
-
-LogIndex RaftReplication::get_inflight_snapshot_index(ReplicaID replica_id) const {
-    auto it = inflight_snapshot_index_.find(replica_id);
-    if (it == inflight_snapshot_index_.end()) {
-        return 0;
-    }
-    return it->second;
-}
-
-bool RaftReplication::mark_snapshot_inflight(ReplicaID replica_id, LogIndex snapshot_index) {
-    if (get_inflight_snapshot_index(replica_id) > 0) {
-        return false;
-    }
-    inflight_snapshot_index_[replica_id] = snapshot_index;
-    return true;
-}
-
-void RaftReplication::handle_peer_append_ok(ReplicaID replica_id, LogIndex prev_log_index, size_t entries_size) {
-    LogIndex matched_index = prev_log_index + static_cast<LogIndex>(entries_size);
-    if (matched_index > get_match_index(replica_id)) {
-        update_match_index(replica_id, matched_index);
-    }
-    update_next_index(replica_id, get_match_index(replica_id) + 1);
-}
-
-void RaftReplication::handle_peer_append_failed(ReplicaID replica_id, LogIndex follower_last_log_index,
-                                                LogIndex leader_last_log_index) {
-    LogIndex current_next = get_next_index(replica_id);
-    LogIndex new_next = std::min(follower_last_log_index, leader_last_log_index) + 1;
-
-    if (new_next >= current_next && current_next > 1) {
-        new_next = current_next - 1;
-    }
-
-    new_next = std::max(new_next, get_match_index(replica_id) + 1);
-    update_next_index(replica_id, new_next);
-}
-
 
 void RaftReplication::reset_for_leader() {
-    reset_peer_progress_for_leader(membership_, raft_log_.last_log_index());
+    peers_.clear();
+    const LogIndex initial_next = raft_log_.last_log_index() + 1;
+    for (const PeerMember& member : membership_.peer_members()) {
+        if (member.replica_id == self_id_) continue;
+        PeerProgress progress;
+        progress.next_index = initial_next;
+        peers_.emplace(member.replica_id, progress);
+    }
 }
 
 void RaftReplication::broadcast_append_entries(Term current_term, RaftEffects& effects) {
     for (const RaftMember& member : membership_.raft_members()) {
         if (member.peer.replica_id == self_id_) continue;
 
-        if (get_next_index(member.peer.replica_id) == 0) {
-            update_next_index(member.peer.replica_id, raft_log_.last_log_index() + 1);
+        PeerProgress& progress = peers_[member.peer.replica_id];
+        if (progress.next_index == 0) {
+            progress.next_index = raft_log_.last_log_index() + 1;
         }
-        LogIndex next_idx = get_next_index(member.peer.replica_id);
 
-        RaftMessageOr msg = build_append_entries_message(member.peer, next_idx, current_term);
+        RaftMessageOr msg = build_append_entries_message(member.peer, progress.next_index, current_term);
         if (msg.has_value()) {
             effects.messages.push_back(std::move(*msg));
         }
@@ -158,16 +54,27 @@ void RaftReplication::broadcast_append_entries(Term current_term, RaftEffects& e
 
 bool RaftReplication::is_stale_append_response(const ReplicaID& replica_id,
                                                const AppendEntriesParam& sent_param) const {
-    LogIndex sent_next_index = sent_param.prev_log_index + 1;
-    return sent_next_index != get_next_index(replica_id);
+    return sent_param.prev_log_index + 1 != next_index(replica_id);
 }
 
 void RaftReplication::handle_append_ok(const ReplicaID& replica_id, LogIndex prev_log_index, size_t entries_size) {
-    handle_peer_append_ok(replica_id, prev_log_index, entries_size);
+    PeerProgress& progress = peers_[replica_id];
+    const LogIndex matched_index = prev_log_index + static_cast<LogIndex>(entries_size);
+    if (matched_index > progress.match_index) {
+        progress.match_index = matched_index;
+    }
+    progress.next_index = progress.match_index + 1;
 }
 
 void RaftReplication::handle_append_failed(const ReplicaID& replica_id, LogIndex follower_last_log_index) {
-    handle_peer_append_failed(replica_id, follower_last_log_index, raft_log_.last_log_index());
+    PeerProgress& progress = peers_[replica_id];
+    LogIndex new_next = std::min(follower_last_log_index, raft_log_.last_log_index()) + 1;
+
+    if (new_next >= progress.next_index && progress.next_index > 1) {
+        new_next = progress.next_index - 1;
+    }
+
+    progress.next_index = std::max(new_next, progress.match_index + 1);
 }
 
 RaftReplication::CommitAdvanceResult RaftReplication::try_advance_commit_index(Term current_term) {
@@ -176,7 +83,6 @@ RaftReplication::CommitAdvanceResult RaftReplication::try_advance_commit_index(T
     result.new_commit_index = result.old_commit_index;
 
     for (LogIndex idx = raft_apply_.commit_index() + 1; idx <= raft_log_.last_log_index(); ++idx) {
-
         if (raft_log_.term_at(idx) != current_term) {
             continue;
         }
@@ -203,32 +109,52 @@ RaftReplication::CommitAdvanceResult RaftReplication::try_advance_commit_index(T
     return result;
 }
 
+void RaftReplication::update_snapshot_watermark(const ReplicaID& replica_id, LogIndex snapshot_watermark) {
+    PeerProgress& progress = peers_[replica_id];
+    const LogIndex old_watermark = progress.snapshot_watermark;
+    const LogIndex old_match = progress.match_index;
+    const LogIndex old_next = progress.next_index;
+
+    progress.snapshot_watermark = std::max(progress.snapshot_watermark, snapshot_watermark);
+    progress.match_index = std::max(progress.match_index, snapshot_watermark);
+    progress.next_index = std::max(progress.next_index, snapshot_watermark + 1);
+
+    LOG_DEBUG(
+            "[Raft Replication] update snapshot watermark, replica_id:{}, "
+            "snapshot_watermark:[old:{}, new:{}], match_index:[old:{}, new:{}], next_index:[old:{}, new:{}]",
+            replica_id.to_string(), old_watermark, progress.snapshot_watermark, old_match, progress.match_index,
+            old_next, progress.next_index);
+}
+
 void RaftReplication::clear_snapshot_inflight(const ReplicaID& replica_id, LogIndex snapshot_index) {
-    auto it = inflight_snapshot_index_.find(replica_id);
-    if (it == inflight_snapshot_index_.end()) {
-        return;
-    }
-    if (it->second == snapshot_index) {
-        it->second = 0;
+    auto it = peers_.find(replica_id);
+    if (it != peers_.end() && it->second.inflight_snapshot_index == snapshot_index) {
+        it->second.inflight_snapshot_index = 0;
     }
 }
 
-LogIndex RaftReplication::next_index(const ReplicaID& replica_id) const { return get_next_index(replica_id); }
+LogIndex RaftReplication::next_index(const ReplicaID& replica_id) const {
+    const PeerProgress* progress = find_progress(replica_id);
+    return progress != nullptr ? progress->next_index : 0;
+}
 
 LogIndex RaftReplication::snapshot_watermark(const ReplicaID& replica_id) const {
-    return get_snapshot_watermark(replica_id);
+    const PeerProgress* progress = find_progress(replica_id);
+    return progress != nullptr ? progress->snapshot_watermark : 0;
 }
 
 LogIndex RaftReplication::inflight_snapshot_index(const ReplicaID& replica_id) const {
-    return get_inflight_snapshot_index(replica_id);
+    const PeerProgress* progress = find_progress(replica_id);
+    return progress != nullptr ? progress->inflight_snapshot_index : 0;
 }
 
 bool RaftReplication::match_index_at_least(const ReplicaID& replica_id, LogIndex log_index) const {
-    return get_match_index(replica_id) >= log_index;
+    const PeerProgress* progress = find_progress(replica_id);
+    return (progress != nullptr ? progress->match_index : 0) >= log_index;
 }
 
-void RaftReplication::set_next_index_for_test(ReplicaID replica_id, LogIndex index) {
-    update_next_index(replica_id, index);
+void RaftReplication::set_next_index_for_test(const ReplicaID& replica_id, LogIndex index) {
+    peers_[replica_id].next_index = index;
 }
 
 RaftMessageOr RaftReplication::build_append_entries_message(const PeerMember& member, LogIndex next_index,
@@ -236,22 +162,18 @@ RaftMessageOr RaftReplication::build_append_entries_message(const PeerMember& me
     LogIndex prev_log_index = next_index - 1;
 
     if (prev_log_index < raft_log_.snapshot_index()) {
-        LogIndex snapshot_index = raft_log_.snapshot_index();
-        if (!mark_snapshot_inflight(member.replica_id, snapshot_index)) {
+        const LogIndex snapshot_index = raft_log_.snapshot_index();
+        PeerProgress& progress = peers_[member.replica_id];
+        if (progress.inflight_snapshot_index > 0) {
             LOG_DEBUG(
-                    "[Raft Replication] replica:{} skip install snapshot to "
-                    "replica:{}, "
-                    "inflight_snapshot_index:{}",
-                    self_id_.to_string(), member.replica_id.to_string(),
-                    get_inflight_snapshot_index(member.replica_id));
+                    "[Raft Replication] replica:{} skip install snapshot to replica:{}, inflight_snapshot_index:{}",
+                    self_id_.to_string(), member.replica_id.to_string(), progress.inflight_snapshot_index);
             return std::nullopt;
         }
+        progress.inflight_snapshot_index = snapshot_index;
 
-        LOG_INFO(
-                "[Raft Replication] replica:{} build message, install snapshot to "
-                "replica:{}, "
-                "snapshot_index:{}",
-                self_id_.to_string(), member.replica_id.to_string(), snapshot_index);
+        LOG_INFO("[Raft Replication] replica:{} build message, install snapshot to replica:{}, snapshot_index:{}",
+                 self_id_.to_string(), member.replica_id.to_string(), snapshot_index);
         RaftMessage msg;
         msg.type = RaftMessageType::INSTALL_SNAPSHOT;
         msg.target = member;

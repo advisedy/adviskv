@@ -2,12 +2,10 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 
 #include "common/constants.h"
 #include "common/define.h"
 #include "common/thread_pool.h"
-#include "storage/raft/iraft_rpc_transport.h"
 #include "storage/runtime/raft_transport.h"
 
 namespace adviskv::storage {
@@ -22,7 +20,6 @@ struct StorageEnvOptions {
 class StorageEnv {
 public:
     explicit StorageEnv(const StorageEnvOptions& options = {});
-    StorageEnv(const StorageEnvOptions& options, std::unique_ptr<IRaftRpcTransport> rpc_transport);
     ~StorageEnv();
 
     DISALLOW_COPY_AND_ASSIGN(StorageEnv)
