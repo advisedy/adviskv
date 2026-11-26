@@ -5,12 +5,12 @@
 
 namespace adviskv::storage {
 
-bool RaftCore::has_committed_current_term_entry() const {
+bool RaftCore::has_committed_current_term_entry_() const {
     return raft_apply_.has_committed_current_term_entry(election_.current_term());
 }
 
 Status RaftCore::start_read(uint64_t read_id, RaftEffects& effects) {
-    RETURN_IF_INVALID_STATUS(ensure_readable_leader())
+    RETURN_IF_INVALID_STATUS(ensure_readable_leader_())
 
     const Term read_term = election_.current_term();
     const LogIndex read_index = raft_apply_.commit_index();

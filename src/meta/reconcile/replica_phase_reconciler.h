@@ -15,8 +15,8 @@ private:
 
     explicit ReplicaPhaseReconciler(MetaStore* store);
 
-    Status run();
-    Status reconcile_replica_phase(MetaStoreTxn& txn, Replica& replica);
+    Status run_();
+    Status reconcile_replica_phase_(MetaStoreTxn& txn, Replica& replica);
 
     MetaStore* store_{nullptr};
 };

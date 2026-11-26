@@ -20,7 +20,7 @@ void ThreadPool::start(size_t worker_count) {
     started_ = true;
     workers_.reserve(worker_count);
     for (size_t i = 0; i < worker_count; ++i) {
-        workers_.emplace_back(&ThreadPool::worker_loop, this);
+        workers_.emplace_back(&ThreadPool::worker_loop_, this);
     }
 }
 
@@ -70,7 +70,7 @@ bool ThreadPool::started() const {
     return started_;
 }
 
-void ThreadPool::worker_loop() {
+void ThreadPool::worker_loop_() {
     while (true) {
         std::function<void()> task;
         {

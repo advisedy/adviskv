@@ -106,7 +106,7 @@ public:
         }
         if (size >= K_FILE_WRITE_BUFFER_BYTES) {
             RETURN_IF_INVALID_STATUS(flush())
-            return write_to_file(data, size, "binary.file_writer.direct_write.after_partial_write");
+            return write_to_file_(data, size, "binary.file_writer.direct_write.after_partial_write");
         }
         if (buf_.size() + size > K_FILE_WRITE_BUFFER_BYTES) {
             RETURN_IF_INVALID_STATUS(flush())
@@ -121,7 +121,7 @@ public:
             return Status::OK();
         }
         RETURN_IF_INVALID_STATUS(
-                write_to_file(buf_.data(), buf_.size(), "binary.file_writer.flush.after_partial_write"))
+                write_to_file_(buf_.data(), buf_.size(), "binary.file_writer.flush.after_partial_write"))
         buf_.clear();
         return Status::OK();
     }
@@ -132,7 +132,7 @@ public:
     }
 
 private:
-    Status write_to_file(const void* data, size_t size, const char* crash_point_name) {
+    Status write_to_file_(const void* data, size_t size, const char* crash_point_name) {
         RETURN_IF_INVALID_STATUS(file_.write(data, size, crash_point_name))
         testhook::crash_point("binary.file_writer.after_write");
         return Status::OK();

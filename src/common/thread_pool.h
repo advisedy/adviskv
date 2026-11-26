@@ -30,7 +30,7 @@ public:
     bool started() const;
 
 private:
-    void worker_loop();
+    void worker_loop_();
 
 private:
     mutable std::mutex mutex_;

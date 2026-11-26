@@ -29,16 +29,16 @@ class RaftCoreTest : public ::testing::Test {
         return PersistEngine(base_dir_.string(), replica_id_);
     }
 
-    fs::path persist_dir() const {
+    fs::path persist_dir_() const {
         return adviskv::replica_dir(base_dir_, replica_id_);
     }
 
-    static LogEntry make_entry(Term term, LogIndex index, WriteOpType op_type,
+    static LogEntry make_entry_(Term term, LogIndex index, WriteOpType op_type,
                                std::string key, std::string value) {
         return LogEntry{term, index, op_type, std::move(key), std::move(value)};
     }
 
-    InstallSnapshotParam make_install_snapshot_param(Term term,
+    InstallSnapshotParam make_install_snapshot_param_(Term term,
                                                      LogIndex snapshot_index,
                                                      Term snapshot_term) const {
         InstallSnapshotParam param;
@@ -50,7 +50,7 @@ class RaftCoreTest : public ::testing::Test {
         return param;
     }
 
-    static SnapshotHeader make_install_snapshot_header(
+    static SnapshotHeader make_install_snapshot_header_(
         LogIndex snapshot_index, Term snapshot_term,
         std::vector<RaftMember> members = {}) {
         SnapshotHeader header;
@@ -85,7 +85,7 @@ class RaftCoreTest : public ::testing::Test {
     static Status tick(PersistEngine& persist, RaftCore& core) {
         RaftEffects effects;
         core.tick(effects);
-        return drive_raft_effects(persist, effects);
+        return drive_raft_effects_(persist, effects);
     }
 
     ReplicaID replica_id_{101, 7, 2};
@@ -105,7 +105,7 @@ TEST_F(RaftCoreTest, test_1) {
     }
     RaftCore core{replica_id_, members_};
     for (int i = 1; i <= 30; i++) {
-        Status status = tick(persist, core);
+        Status status = tick_(persist, core);
         ASSERT_EQ(status, Status::OK()) << status.to_string();
     }
     ASSERT_EQ(core.role(), ReplicaRole::LEADER);
@@ -120,7 +120,7 @@ TEST_F(RaftCoreTest, test_2) {
 
     RaftCore core{replica_id_, members_};
     for (int i = 1; i <= 30; i++) {
-        Status status = tick(persist, core);
+        Status status = tick_(persist, core);
         ASSERT_EQ(status, Status::OK()) << status.to_string();
     }
     ASSERT_EQ(core.role(), ReplicaRole::LEADER);
@@ -128,7 +128,7 @@ TEST_F(RaftCoreTest, test_2) {
     auto [status, new_index] =
         core.propose(ProposeParam::write(WriteOpType::PUT, "1", "1"), effects);
     ASSERT_EQ(status, Status::OK());
-    status = drive_raft_effects(persist, effects);
+    status = drive_raft_effects_(persist, effects);
     ASSERT_EQ(status, Status::OK()) << status.to_string();
     std::vector<LogEntry> entries;
     status = persist.wal().read_batch(entries);
@@ -162,7 +162,7 @@ TEST_F(RaftCoreTest, RecoveringBlocksElectionVoteAndProposeUntilCatchUp) {
     ASSERT_TRUE(core.is_recovering());
 
     for (int i = 1; i <= 30; i++) {
-        Status tick_status = tick(persist, core);
+        Status tick_status = tick_(persist, core);
         ASSERT_EQ(tick_status, Status::OK()) << tick_status.to_string();
     }
     ASSERT_EQ(core.role(), ReplicaRole::FOLLOWER);
@@ -171,7 +171,7 @@ TEST_F(RaftCoreTest, RecoveringBlocksElectionVoteAndProposeUntilCatchUp) {
     RaftEffects vote_effects;
     core.handle_request_vote(RequestVoteParam{leader_id, replica_id_, 1, 0, 0},
                              vote_result, vote_effects);
-    Status vote_status = drive_raft_effects(persist, vote_effects);
+    Status vote_status = drive_raft_effects_(persist, vote_effects);
     ASSERT_EQ(vote_status, Status::OK()) << vote_status.to_string();
     ASSERT_FALSE(vote_result.vote_granted);
 
@@ -184,12 +184,12 @@ TEST_F(RaftCoreTest, RecoveringBlocksElectionVoteAndProposeUntilCatchUp) {
     AppendEntriesResult append_result;
     AppendEntriesParam append_param{
         leader_id, replica_id_, 1,
-        {make_entry(1, 1, WriteOpType::PUT, "k1", "v1"),
-         make_entry(1, 2, WriteOpType::PUT, "k2", "v2")},
+        {make_entry_(1, 1, WriteOpType::PUT, "k1", "v1"),
+         make_entry_(1, 2, WriteOpType::PUT, "k2", "v2")},
         0, 0, 2};
     RaftEffects effects;
     core.handle_append_entries(append_param, append_result, effects);
-    status = drive_raft_effects(persist, effects);
+    status = drive_raft_effects_(persist, effects);
     ASSERT_EQ(status, Status::OK()) << status.to_string();
 
     ASSERT_TRUE(append_result.success);
@@ -215,14 +215,14 @@ TEST_F(RaftCoreTest, RecoveringFinishesWhenSnapshotCoversTarget) {
     RaftEffects prepare_effects;
     LogIndex watermark = 0;
     status = core.prepare_install_snapshot(
-        make_install_snapshot_param(2, 5, 2), prepare_effects, watermark);
+        make_install_snapshot_param_(2, 5, 2), prepare_effects, watermark);
     ASSERT_EQ(status, Status::OK()) << status.to_string();
-    status = drive_raft_effects(persist, prepare_effects);
+    status = drive_raft_effects_(persist, prepare_effects);
     ASSERT_EQ(status, Status::OK()) << status.to_string();
 
     RaftEffects effects;
     core.install_snapshot(SnapshotHeader{5, 2, {}}, effects);
-    status = drive_raft_effects(persist, effects);
+    status = drive_raft_effects_(persist, effects);
     ASSERT_EQ(status, Status::OK()) << status.to_string();
     ASSERT_EQ(core.snapshot_index(), 5);
     ASSERT_EQ(core.commit_index(), 5);
@@ -238,9 +238,9 @@ TEST_F(RaftCoreTest,
     ASSERT_EQ(status, Status::OK());
 
     std::vector<LogEntry> initial_entries{
-        make_entry(1, 1, WriteOpType::PUT, "k1", "old1"),
-        make_entry(1, 2, WriteOpType::PUT, "k2", "old2"),
-        make_entry(1, 3, WriteOpType::PUT, "k3", "old3"),
+        make_entry_(1, 1, WriteOpType::PUT, "k1", "old1"),
+        make_entry_(1, 2, WriteOpType::PUT, "k2", "old2"),
+        make_entry_(1, 3, WriteOpType::PUT, "k3", "old3"),
     };
     status = persist.wal().append_batch(initial_entries);
     ASSERT_EQ(status, Status::OK());
@@ -255,15 +255,15 @@ TEST_F(RaftCoreTest,
     core.update_log_entries(initial_entries);
 
     std::vector<LogEntry> leader_entries{
-        make_entry(2, 2, WriteOpType::PUT, "k2", "new2"),
-        make_entry(2, 3, WriteOpType::PUT, "k3", "new3"),
+        make_entry_(2, 2, WriteOpType::PUT, "k2", "new2"),
+        make_entry_(2, 3, WriteOpType::PUT, "k3", "new3"),
     };
     AppendEntriesResult result;
     RaftEffects effects;
     core.handle_append_entries(
         AppendEntriesParam{leader_id, replica_id_, 2, leader_entries, 1, 1, 3},
         result, effects);
-    status = drive_raft_effects(persist, effects);
+    status = drive_raft_effects_(persist, effects);
     ASSERT_EQ(status, Status::OK()) << status.to_string();
 
     ASSERT_TRUE(result.success);
@@ -353,7 +353,7 @@ TEST_F(RaftCoreTest, AppendEntriesFromNonMemberDoesNotBumpTerm) {
     RaftEffects effects;
     core.handle_append_entries(
         AppendEntriesParam{alien_id, replica_id_, 10,
-                           {make_entry(10, 1, WriteOpType::PUT, "k", "v")},
+                           {make_entry_(10, 1, WriteOpType::PUT, "k", "v")},
                            0, 0, 1},
         result, effects);
 
@@ -377,7 +377,7 @@ TEST_F(RaftCoreTest, InstallSnapshotFromNonMemberDoesNotBumpTerm) {
     RaftCore core{replica_id_, members};
     core.update_raft_meta(RaftMeta{3, std::nullopt});
 
-    InstallSnapshotParam param = make_install_snapshot_param(10, 8, 10);
+    InstallSnapshotParam param = make_install_snapshot_param_(10, 8, 10);
     param.from_replica_id = alien_id;
     RaftEffects effects;
     LogIndex watermark = 0;
@@ -402,7 +402,7 @@ TEST_F(RaftCoreTest, JoiningReplicaAcceptsAppendEntriesFromKnownLeader) {
     RaftEffects effects;
     core.handle_append_entries(
         AppendEntriesParam{leader_id, replica_id_, 3,
-                           {make_entry(3, 1, WriteOpType::PUT, "k", "v")},
+                           {make_entry_(3, 1, WriteOpType::PUT, "k", "v")},
                            0, 0, 1},
         result, effects);
 
@@ -420,7 +420,7 @@ TEST_F(RaftCoreTest, JoiningReplicaAcceptsSnapshotFromKnownLeader) {
     RaftCore core{replica_id_, initial_members};
     core.update_raft_meta(RaftMeta{3, std::nullopt});
 
-    InstallSnapshotParam param = make_install_snapshot_param(3, 8, 3);
+    InstallSnapshotParam param = make_install_snapshot_param_(3, 8, 3);
     param.from_replica_id = leader_id;
     RaftEffects effects;
     LogIndex watermark = 0;
@@ -450,7 +450,7 @@ TEST_F(RaftCoreTest,
     status = persist.close();
     ASSERT_EQ(status, Status::OK());
 
-    status = drive_raft_effects(persist, effects);
+    status = drive_raft_effects_(persist, effects);
     ASSERT_TRUE(status.fail());
 }
 
@@ -463,7 +463,7 @@ TEST_F(RaftCoreTest, InstallLocalSnapshotDoesNotSaveRaftMeta) {
     core.update_raft_meta(RaftMeta{5, std::nullopt});
 
     std::error_code ec;
-    ASSERT_GT(fs::remove_all(persist_dir(), ec), 0U);
+    ASSERT_GT(fs::remove_all(persist_dir_(), ec), 0U);
     ASSERT_FALSE(ec) << ec.message();
 
     RaftEffects unused_effects;
@@ -484,14 +484,14 @@ TEST_F(RaftCoreTest, InstallLeaderSnapshotStepsDownAndPersistsHigherTerm) {
     RaftEffects prepare_effects;
     LogIndex watermark = 0;
     status = core.prepare_install_snapshot(
-        make_install_snapshot_param(4, 10, 5), prepare_effects, watermark);
+        make_install_snapshot_param_(4, 10, 5), prepare_effects, watermark);
     ASSERT_EQ(status, Status::OK()) << status.to_string();
-    status = drive_raft_effects(persist, prepare_effects);
+    status = drive_raft_effects_(persist, prepare_effects);
     ASSERT_EQ(status, Status::OK()) << status.to_string();
 
     RaftEffects effects;
     core.install_snapshot(SnapshotHeader{10, 5, {}}, effects);
-    status = drive_raft_effects(persist, effects);
+    status = drive_raft_effects_(persist, effects);
     ASSERT_EQ(status, Status::OK()) << status.to_string();
     ASSERT_EQ(core.role(), ReplicaRole::FOLLOWER);
     ASSERT_EQ(core.current_term(), 4);
@@ -514,13 +514,13 @@ TEST_F(RaftCoreTest, PrepareInstallSnapshotRejectsCoveredLogBoundary) {
     };
     RaftCore core{replica_id_, members};
     core.update_log_entries({
-        make_entry(1, 1, WriteOpType::PUT, "k1", "v1"),
-        make_entry(1, 2, WriteOpType::PUT, "k2", "v2"),
-        make_entry(2, 3, WriteOpType::PUT, "k3", "v3"),
+        make_entry_(1, 1, WriteOpType::PUT, "k1", "v1"),
+        make_entry_(1, 2, WriteOpType::PUT, "k2", "v2"),
+        make_entry_(2, 3, WriteOpType::PUT, "k3", "v3"),
     });
 
     RaftEffects effects;
-    InstallSnapshotParam param = make_install_snapshot_param(3, 2, 1);
+    InstallSnapshotParam param = make_install_snapshot_param_(3, 2, 1);
     param.from_replica_id = leader_id;
     LogIndex watermark = 0;
     Status status = core.prepare_install_snapshot(param, effects, watermark);
@@ -546,9 +546,9 @@ TEST_F(RaftCoreTest, PrepareInstallSnapshotRejectsCommittedSnapshot) {
         AppendEntriesParam{
             leader_id, replica_id_, 2,
             {
-                make_entry(2, 1, WriteOpType::PUT, "k1", "v1"),
-                make_entry(2, 2, WriteOpType::PUT, "k2", "v2"),
-                make_entry(2, 3, WriteOpType::PUT, "k3", "v3"),
+                make_entry_(2, 1, WriteOpType::PUT, "k1", "v1"),
+                make_entry_(2, 2, WriteOpType::PUT, "k2", "v2"),
+                make_entry_(2, 3, WriteOpType::PUT, "k3", "v3"),
             },
             0, 0, 3,
         },
@@ -557,7 +557,7 @@ TEST_F(RaftCoreTest, PrepareInstallSnapshotRejectsCommittedSnapshot) {
     ASSERT_EQ(core.commit_index(), 3);
 
     RaftEffects effects;
-    InstallSnapshotParam param = make_install_snapshot_param(2, 2, 2);
+    InstallSnapshotParam param = make_install_snapshot_param_(2, 2, 2);
     param.from_replica_id = leader_id;
     LogIndex watermark = 0;
     Status status = core.prepare_install_snapshot(param, effects, watermark);

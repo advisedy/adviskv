@@ -17,7 +17,7 @@ private:
 
     ReplicaGroupReconciler(MetaStore* store, NodeSelector* selector);
 
-    Status run();
+    Status run_();
     ReplicaGroupPlanReconciler plan_reconciler_;
     ReplicaPhaseReconciler phase_reconciler_;
     ReplicaGroupMembershipReconciler membership_reconciler_;

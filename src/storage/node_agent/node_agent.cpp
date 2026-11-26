@@ -27,7 +27,7 @@ public:
 
 private:
     void run() override {
-        Status status = agent_->heartbeat_once();
+        Status status = agent_->heartbeat_once_();
         if (!status.ok()) {
             LOG_WARN("[NodeAgent] node agent heartbeat failed, status={}", status.to_string());
         }
@@ -46,7 +46,7 @@ public:
 
     Status setup() override {
         while (true) {
-            Status status = agent_->register_node();
+            Status status = agent_->register_node_();
             if (status.ok()) {
                 return Status::OK();
             }
@@ -57,7 +57,7 @@ public:
 
 private:
     void run() override {
-        Status status = agent_->register_node();
+        Status status = agent_->register_node_();
         if (!status.ok()) {
             LOG_WARN("node agent register failed, msg={}", status.msg());
         }
@@ -114,16 +114,16 @@ Status NodeAgent::stop() {
     return Status::OK();
 }
 
-Status NodeAgent::heartbeat_once() {
+Status NodeAgent::heartbeat_once_() {
     meta_rpc::HeartbeatResponse response;
-    Status status = send_heartbeat_once(&response);
+    Status status = send_heartbeat_once_(&response);
     RETURN_IF_INVALID_STATUS(status)
 
     for (const auto& expected_pb : response.expects()) {
         ExpectedReplica instruction;
         RETURN_IF_INVALID_CONDITION(codec::decode(expected_pb, instruction),
                                     "heartbeat expected replica is not valid")
-        Status apply_status = apply_expected_replica(instruction);
+        Status apply_status = apply_expected_replica_(instruction);
         if (apply_status.fail()) {
             if (apply_status.code() == StatusCode::RETRY_ERROR) {
                 LOG_WARN("[NodeAgent] apply expected replica needs retry, msg={}", apply_status.msg());
@@ -135,10 +135,10 @@ Status NodeAgent::heartbeat_once() {
     return Status::OK();
 }
 
-Status NodeAgent::send_heartbeat_once(meta_rpc::HeartbeatResponse* response) {
+Status NodeAgent::send_heartbeat_once_(meta_rpc::HeartbeatResponse* response) {
     RETURN_IF_NULLPTR(response, "heartbeat response is nullptr")
 
-    meta_rpc::HeartbeatRequest request = make_heartbeat_request();
+    meta_rpc::HeartbeatRequest request = make_heartbeat_request_();
     grpc::ClientContext context;
     context.set_deadline(std::chrono::system_clock::now() + Milliseconds(conf_.rpc_timeout_ms));
     grpc::Status grpc_status = stub_->Heartbeat(&context, request, response);
@@ -150,7 +150,7 @@ Status NodeAgent::send_heartbeat_once(meta_rpc::HeartbeatResponse* response) {
     return Status::OK();
 }
 
-Status NodeAgent::register_node() {
+Status NodeAgent::register_node_() {
     meta_rpc::RegisterNodeRequest request;
     request.set_node_id(conf_.node_id);
     request.set_ip(conf_.ip);
@@ -170,11 +170,11 @@ Status NodeAgent::register_node() {
     return Status::OK();
 }
 
-Status NodeAgent::apply_expected_replica(const ExpectedReplica& expect) {
+Status NodeAgent::apply_expected_replica_(const ExpectedReplica& expect) {
     ReplicaID replica_id = expect.replica_id;
     switch (expect.type) {
         case ExpectedReplicaType::PRESENT: {
-            ReplicaInitParam param = make_replica_init_param(expect);
+            ReplicaInitParam param = make_replica_init_param_(expect);
             Status status = conf_.replica_ops.create_replica(param);
             if (status.fail()) {
                 return Status::ERROR(
@@ -207,14 +207,14 @@ Status NodeAgent::apply_expected_replica(const ExpectedReplica& expect) {
                 return Status::INVALID_ARGUMENT(fmt::format("add member target {} not found in initial_members",
                                                             expect.replica_id.to_string()));
             }
-            Optional<ReplicaID> leader_replica_id = find_local_leader_replica(expect.replica_id.get_shard_id());
+            Optional<ReplicaID> leader_replica_id = find_local_leader_replica_(expect.replica_id.get_shard_id());
             if (leader_replica_id.is_empty()) {
                 return Status::NOT_LEADER("local leader replica not found");
             }
             return conf_.replica_ops.add_member(*leader_replica_id, *target_member);
         }
         case ExpectedReplicaType::REMOVE_MEMBER: {
-            Optional<ReplicaID> leader_replica_id = find_local_leader_replica(expect.replica_id.get_shard_id());
+            Optional<ReplicaID> leader_replica_id = find_local_leader_replica_(expect.replica_id.get_shard_id());
             if (leader_replica_id.is_empty()) {
                 return Status::NOT_LEADER("local leader replica not found");
             }
@@ -225,7 +225,7 @@ Status NodeAgent::apply_expected_replica(const ExpectedReplica& expect) {
     }
 }
 
-Optional<ReplicaID> NodeAgent::find_local_leader_replica(const ShardID& shard_id) const {
+Optional<ReplicaID> NodeAgent::find_local_leader_replica_(const ShardID& shard_id) const {
     std::vector<ReplicaPtr>&& replicas = conf_.replica_ops.list_replicas();
     for (const ReplicaPtr& replica : replicas) {
         if (replica == nullptr) {
@@ -242,7 +242,7 @@ Optional<ReplicaID> NodeAgent::find_local_leader_replica(const ShardID& shard_id
     return std::nullopt;
 }
 
-ReplicaInitParam NodeAgent::make_replica_init_param(const ExpectedReplica& expect) const {
+ReplicaInitParam NodeAgent::make_replica_init_param_(const ExpectedReplica& expect) const {
     ReplicaInitParam param;
     param.replica_id = expect.replica_id;
     param.engine_type = expect.engine_type;
@@ -254,7 +254,7 @@ ReplicaInitParam NodeAgent::make_replica_init_param(const ExpectedReplica& expec
     return param;
 }
 
-meta_rpc::HeartbeatRequest NodeAgent::make_heartbeat_request() const {
+meta_rpc::HeartbeatRequest NodeAgent::make_heartbeat_request_() const {
     meta_rpc::HeartbeatRequest request;
     request.set_node_id(conf_.node_id);
     request.set_ip(conf_.ip);

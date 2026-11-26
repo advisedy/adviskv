@@ -32,13 +32,13 @@ Status MetaStore::init() {
             LOG_ERROR("[MetaStore] persist engine init failed: {}", status.to_string());
             return status;
         }
-        status = load_from_persist(*durable);
+        status = load_from_persist_(*durable);
         if (status.fail()) {
             LOG_ERROR("[MetaStore] load meta.json failed: {}", status.to_string());
             return status;
         }
     }
-    rebuild_index(*durable, *runtime, *index);
+    rebuild_index_(*durable, *runtime, *index);
     published_.publish(std::make_shared<const MetaSnapshot>(MetaSnapshot{durable, runtime, index}));
     return Status::OK();
 }
@@ -72,13 +72,13 @@ Status MetaStore::write_with(const std::function<Status(MetaStoreTxn&)>& func) {
 
     // durable 有脏数据就先落盘，落盘成功才发布；失败不发布，等于回滚。
     if (txn.durable_dirty()) {
-        RETURN_IF_INVALID_STATUS(persist_if_needed(*next->durable))
+        RETURN_IF_INVALID_STATUS(persist_if_needed_(*next->durable))
     }
     published_.publish(next);
     return Status::OK();
 }
 
-void MetaStore::rebuild_index(const DurableData& durable, const RuntimeData& runtime, MetaIndex& index) {
+void MetaStore::rebuild_index_(const DurableData& durable, const RuntimeData& runtime, MetaIndex& index) {
     index.clear();
 
     for (const auto& [_, db] : durable.databases) {
@@ -99,7 +99,7 @@ void MetaStore::rebuild_index(const DurableData& durable, const RuntimeData& run
     }
 }
 
-Status MetaStore::persist_if_needed(const DurableData& durable) {
+Status MetaStore::persist_if_needed_(const DurableData& durable) {
     if (!persist_engine_) return Status::OK();
     MetaPersistedRecord record;
     record.next_db_id = durable.db_id_allocator.current_id();
@@ -123,7 +123,7 @@ Status MetaStore::persist_if_needed(const DurableData& durable) {
     return persist_engine_->save_meta(record);
 }
 
-Status MetaStore::load_from_persist(DurableData& durable) {
+Status MetaStore::load_from_persist_(DurableData& durable) {
     if (!persist_engine_) return Status::OK();
     MetaPersistedRecord record;
     RETURN_IF_INVALID_STATUS(persist_engine_->load_meta(record))

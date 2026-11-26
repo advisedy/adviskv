@@ -174,7 +174,7 @@ public:
         }
 
         running_.store(true);
-        thread_ = std::thread([this]() { serve_loop(); });
+        thread_ = std::thread([this]() { serve_loop_(); });
         return Status::OK();
     }
 
@@ -190,7 +190,7 @@ public:
     }
 
 private:
-    void serve_loop() {
+    void serve_loop_() {
         while (running_.load()) {
             sockaddr_in client_addr{};
             socklen_t client_len = sizeof(client_addr);
@@ -198,12 +198,12 @@ private:
             if (client_fd < 0) {
                 continue;
             }
-            handle_client(client_fd);
+            handle_client_(client_fd);
             ::close(client_fd);
         }
     }
 
-    void handle_client(int client_fd) const {
+    void handle_client_(int client_fd) const {
         char buffer[K_METRICS_HTTP_REQUEST_BUFFER_BYTES];
         const ssize_t n = ::recv(client_fd, buffer, sizeof(buffer), 0);
         if (n <= 0) {
@@ -211,7 +211,7 @@ private:
         }
 
         const std::string request(buffer, static_cast<size_t>(n));
-        const std::string response = build_response(request);
+        const std::string response = build_response_(request);
         const char* data = response.data();
         size_t remain = response.size();
         while (remain > 0) {
@@ -224,7 +224,7 @@ private:
         }
     }
 
-    std::string build_response(const std::string& request) const {
+    std::string build_response_(const std::string& request) const {
         if (request_matches_path(request, options_.http_path)) {
             return http_response("200 OK", "text/plain; version=0.0.4; charset=utf-8",
                                  AdvisMetrics::get_instance().dump_prometheus());

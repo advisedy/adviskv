@@ -44,22 +44,22 @@ private:
         }
     };
 
-    static std::string_view operation_name(Operation operation);
-    static void record_result(Operation operation, const Status& status);
+    static std::string_view operation_name_(Operation operation);
+    static void record_result_(Operation operation, const Status& status);
     // write_uncertain：本请求过程中是否出现过写结果未决；决定是否收成 UNKNOWN。
-    static Status finalize_status(const RequestPolicy& policy, Status status, bool write_uncertain);
+    static Status finalize_status_(const RequestPolicy& policy, Status status, bool write_uncertain);
 
     template <typename Send, typename Refresh>
-    Status execute_with_retry(const RequestPolicy& policy, SteadyClock::time_point deadline, Send&& send,
+    Status execute_with_retry_(const RequestPolicy& policy, SteadyClock::time_point deadline, Send&& send,
                               Refresh&& refresh);
 
-    Milliseconds remaining_rpc_timeout(SteadyClock::time_point deadline) const;
+    Milliseconds remaining_rpc_timeout_(SteadyClock::time_point deadline) const;
 
-    Status resolve_route(const Key& key, ShardRoute* route, SteadyClock::time_point deadline);
-    Status refresh_route(const Key& key, ShardRoute* route, SteadyClock::time_point deadline);
+    Status resolve_route_(const Key& key, ShardRoute* route, SteadyClock::time_point deadline);
+    Status refresh_route_(const Key& key, ShardRoute* route, SteadyClock::time_point deadline);
 
     template <typename Send>
-    Status run_kv_request(Operation operation, const Key& key, Milliseconds total_timeout,
+    Status run_kv_request_(Operation operation, const Key& key, Milliseconds total_timeout,
                           const std::string& request_id, Send&& send);
 
     KVClientConf conf_;

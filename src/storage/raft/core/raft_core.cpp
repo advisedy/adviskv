@@ -52,28 +52,28 @@ std::vector<RaftMember> RaftCore::raft_members() const { return membership_.raft
 
 bool RaftCore::is_recovering() const { return recovering_; }
 
-bool RaftCore::later_than_other(Term other_term, LogIndex other_index) const {
+bool RaftCore::later_than_other_(Term other_term, LogIndex other_index) const {
     if (raft_log_.last_log_term() != other_term) {
         return raft_log_.last_log_term() > other_term;
     }
     return raft_log_.last_log_index() > other_index;
 }
 
-bool RaftCore::is_recent_leader_active() const { return recent_leader_active_; }
+bool RaftCore::is_recent_leader_active_() const { return recent_leader_active_; }
 
-void RaftCore::clear_recent_leader_active() { recent_leader_active_ = false; }
+void RaftCore::clear_recent_leader_active_() { recent_leader_active_ = false; }
 
-void RaftCore::mark_recent_leader_active() { recent_leader_active_ = true; }
+void RaftCore::mark_recent_leader_active_() { recent_leader_active_ = true; }
 
-Status RaftCore::ensure_ready() const {
+Status RaftCore::ensure_ready_() const {
     if (recovering_) {
         return Status::IS_RECOVERING("raft node is recovering");
     }
     return Status::OK();
 }
 
-Status RaftCore::ensure_writable_leader() const {
-    RETURN_IF_INVALID_STATUS(ensure_ready())
+Status RaftCore::ensure_writable_leader_() const {
+    RETURN_IF_INVALID_STATUS(ensure_ready_())
     if (!election_.is_leader()) {
         return Status::NOT_LEADER("not leader");
     }
@@ -83,26 +83,26 @@ Status RaftCore::ensure_writable_leader() const {
     return Status::OK();
 }
 
-Status RaftCore::ensure_readable_leader() const {
-    RETURN_IF_INVALID_STATUS(ensure_ready())
+Status RaftCore::ensure_readable_leader_() const {
+    RETURN_IF_INVALID_STATUS(ensure_ready_())
     if (!election_.is_leader()) return Status::NOT_LEADER("not leader");
-    if (!has_committed_current_term_entry()) {
+    if (!has_committed_current_term_entry_()) {
         return Status::READ_INDEX_NOT_READY("current term entry is not committed");
     }
     return Status::OK();
 }
 
-void RaftCore::record_hard_state(RaftEffects& effects) const { effects.hard_state = election_.hard_state(); }
+void RaftCore::record_hard_state_(RaftEffects& effects) const { effects.hard_state = election_.hard_state(); }
 
 const LogEntry* RaftCore::next_committed_entry() const { return raft_apply_.next_committed_entry(); }
 
 void RaftCore::advance_last_applied(LogIndex applied) { raft_apply_.advance_last_applied(applied); }
 
-void RaftCore::step_down_if_become_non_member() {
+void RaftCore::step_down_if_become_non_member_() {
     if (membership_.member_type(self_id_) != RaftMemberType::NON_MEMBER) {
         return;
     }
-    clear_recent_leader_active();
+    clear_recent_leader_active_();
     read_only_.clear();
     if (!election_.is_follower()) {
         election_.become_follower(election_.current_term());
@@ -126,7 +126,7 @@ Status RaftCore::apply_config_entry(const LogEntry& entry) {
             return Status::INVALID_ARGUMENT("not a config entry");
     }
 
-    step_down_if_become_non_member();
+    step_down_if_become_non_member_();
     raft_apply_.advance_last_applied(entry.index);
     return Status::OK();
 }

@@ -17,11 +17,11 @@ private:
 
     explicit ReplicaGroupPlanReconciler(MetaStore* store);
 
-    Status run();
-    Status reconcile_table(const Table& table);
-    Status reconcile_present_table(const Table& table);
-    Status ensure_group_for_shard(const Table& table, ShardIndex shard_index);
-    Status reconcile_absent_table(const Table& table);
+    Status run_();
+    Status reconcile_table_(const Table& table);
+    Status reconcile_present_table_(const Table& table);
+    Status ensure_group_for_shard_(const Table& table, ShardIndex shard_index);
+    Status reconcile_absent_table_(const Table& table);
 
     MetaStore* store_{nullptr};
 };

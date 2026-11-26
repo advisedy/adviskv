@@ -68,7 +68,7 @@ public:
 
     File& operator=(File&& other) noexcept {
         if (this != &other) {
-            reset();
+            reset_();
             fd_ = other.fd_;
             path_ = std::move(other.path_);
             other.fd_ = -1;
@@ -77,7 +77,7 @@ public:
     }
     DISALLOW_COPY_AND_ASSIGN(File)
 
-    ~File() { reset(); }
+    ~File() { reset_(); }
 
     // 显式关闭并检查 close 返回值；析构走 reset()，错误没法上报只能忽略。
     Status close() {
@@ -113,7 +113,7 @@ public:
                 continue;
             }
             if (n < 0) {
-                return err("write");
+                return err_("write");
             }
             if (n == 0) {
                 return Status::ERROR(fmt::format("write returned 0: {}", path_));
@@ -133,13 +133,13 @@ public:
         while (done < len) {
             ssize_t n = ::read(fd_, b + done, len - done);
             if (n == 0) {
-                return read_eof("read", done, len);
+                return read_eof_("read", done, len);
             }
             if (n < 0) {
                 if (errno == EINTR) {
                     continue;
                 }
-                return err("read");
+                return err_("read");
             }
             done += static_cast<size_t>(n);
         }
@@ -157,13 +157,13 @@ public:
         while (done < len) {
             ssize_t n = ::pread(fd_, b + done, len - done, pos);
             if (n == 0) {
-                return read_eof("pread", done, len);
+                return read_eof_("pread", done, len);
             }
             if (n < 0) {
                 if (errno == EINTR) {
                     continue;
                 }
-                return err("pread");
+                return err_("pread");
             }
             done += static_cast<size_t>(n);
             pos += n;
@@ -173,7 +173,7 @@ public:
 
     Status seek(uint64_t offset) const {
         if (::lseek(fd_, static_cast<off_t>(offset), SEEK_SET) < 0) {
-            return err("lseek");
+            return err_("lseek");
         }
         return Status::OK();
     }
@@ -184,7 +184,7 @@ public:
             return Status::OK();
         }
         if (::lseek(fd_, static_cast<off_t>(bytes), SEEK_CUR) < 0) {
-            return err("lseek");
+            return err_("lseek");
         }
         return Status::OK();
     }
@@ -197,7 +197,7 @@ public:
             if (errno == EINTR) {
                 continue;
             }
-            return err("fsync");
+            return err_("fsync");
         }
     }
 
@@ -214,7 +214,7 @@ public:
     Status size(uint64_t& out) const {
         struct stat st {};
         if (::fstat(fd_, &st) != 0) {
-            return err("fstat");
+            return err_("fstat");
         }
         out = static_cast<uint64_t>(st.st_size);
         return Status::OK();
@@ -312,19 +312,19 @@ public:
 private:
     File(int fd, std::string path) : fd_(fd), path_(std::move(path)) {}
 
-    Status err(const char* op, int saved_errno) const {
+    Status err_(const char* op, int saved_errno) const {
         return Status::ERROR(fmt::format("failed to {}: {}: {}", op, path_, strerror(saved_errno)));
     }
-    Status err(const char* op) const { return err(op, errno); }
+    Status err_(const char* op) const { return err_(op, errno); }
 
-    Status read_eof(const char* op, size_t done, size_t len) const {
+    Status read_eof_(const char* op, size_t done, size_t len) const {
         if (done == 0) {
             return Status::GET_EOF(fmt::format("{} hit eof: {}", op, path_));
         }
         return Status::PARTIAL_READ(fmt::format("{} {} of {} bytes before eof: {}", op, done, len, path_));
     }
 
-    void reset() {
+    void reset_() {
         if (fd_ >= 0) {
             ::close(fd_);
             fd_ = -1;

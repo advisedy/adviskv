@@ -37,9 +37,9 @@ public:
     Status write_with(const std::function<Status(MetaStoreTxn&)>& fn);
 
 private:
-    static void rebuild_index(const DurableData& durable, const RuntimeData& runtime, MetaIndex& index);
-    Status persist_if_needed(const DurableData& durable);
-    Status load_from_persist(DurableData& durable);
+    static void rebuild_index_(const DurableData& durable, const RuntimeData& runtime, MetaIndex& index);
+    Status persist_if_needed_(const DurableData& durable);
+    Status load_from_persist_(DurableData& durable);
 
     std::mutex writer_mutex_;
     PublishedView<MetaSnapshot> published_;

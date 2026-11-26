@@ -11,7 +11,7 @@ namespace adviskv::meta {
 ReplicaGroupPlanReconciler::ReplicaGroupPlanReconciler(MetaStore* store) : store_(store) {}
 // 遍历每一个table，如果table是absent的话，直接replica_count=0，当replica都没了就删了
 // 如果是present的话，就遍历table的每一个ReplicaGroup，如果没有group就创建，或者修改target_replica_count为当前table的replica_count
-Status ReplicaGroupPlanReconciler::run() {
+Status ReplicaGroupPlanReconciler::run_() {
     if (store_ == nullptr) {
         Status status{StatusCode::INVALID_ARGUMENT, "store is nullptr"};
         LOG_ERROR("[ReplicaGroupPlanReconciler] reconcile skipped, msg={}", status.msg());
@@ -29,7 +29,7 @@ Status ReplicaGroupPlanReconciler::run() {
         if (table.state.phase == TablePhase::DELETED) {
             continue;
         }
-        status = reconcile_table(table);
+        status = reconcile_table_(table);
         if (status.fail()) {
             LOG_WARN("[ReplicaGroupPlanReconciler] reconcile failed, table_id={}, msg={}", table.table_id,
                      status.msg());
@@ -38,17 +38,17 @@ Status ReplicaGroupPlanReconciler::run() {
     return Status::OK();
 }
 
-Status ReplicaGroupPlanReconciler::reconcile_table(const Table& table) {
+Status ReplicaGroupPlanReconciler::reconcile_table_(const Table& table) {
     if (is_absent(table.state.phase)) {
-        return reconcile_absent_table(table);
+        return reconcile_absent_table_(table);
     }
-    return reconcile_present_table(table);
+    return reconcile_present_table_(table);
 }
 
-Status ReplicaGroupPlanReconciler::reconcile_present_table(const Table& table) {
+Status ReplicaGroupPlanReconciler::reconcile_present_table_(const Table& table) {
     for (const auto& range : table.spec.shard_ranges) {
         ShardIndex shard_index = range.shard_index;
-        Status status = ensure_group_for_shard(table, shard_index);
+        Status status = ensure_group_for_shard_(table, shard_index);
         if (status.fail()) {
             LOG_WARN(
                     "[ReplicaGroupPlan] ensure group failed, table_id={}, "
@@ -59,7 +59,7 @@ Status ReplicaGroupPlanReconciler::reconcile_present_table(const Table& table) {
     return Status::OK();
 }
 
-Status ReplicaGroupPlanReconciler::ensure_group_for_shard(const Table& table, ShardIndex shard_index) {
+Status ReplicaGroupPlanReconciler::ensure_group_for_shard_(const Table& table, ShardIndex shard_index) {
     ShardID shard_id{table.table_id, shard_index};
     return store_->write_with([&](MetaStoreTxn& txn) -> Status {
         TableOr current;
@@ -98,7 +98,7 @@ Status ReplicaGroupPlanReconciler::ensure_group_for_shard(const Table& table, Sh
     });
 }
 
-Status ReplicaGroupPlanReconciler::reconcile_absent_table(const Table& table) {
+Status ReplicaGroupPlanReconciler::reconcile_absent_table_(const Table& table) {
     return store_->write_with([&](MetaStoreTxn& txn) -> Status {
         TableOr current;
         RETURN_IF_INVALID_STATUS(txn.get_table(table.table_id, current))

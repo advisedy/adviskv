@@ -174,7 +174,7 @@ void ReplicaManager::recover() {
     LOG_INFO("all replicas recovered");
 }
 
-ReplicaInitParam ReplicaManager::fill_param_runtime(ReplicaInitParam param) const {
+ReplicaInitParam ReplicaManager::fill_param_runtime_(ReplicaInitParam param) const {
     param.runtime = runtime_options_;
     return param;
 }

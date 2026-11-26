@@ -83,15 +83,15 @@ private:
     class HeartbeatTask;
     class RegisterTask;
 
-    Status heartbeat_once();
-    Status send_heartbeat_once(meta_rpc::HeartbeatResponse* response);
+    Status heartbeat_once_();
+    Status send_heartbeat_once_(meta_rpc::HeartbeatResponse* response);
 
-    Status register_node();
+    Status register_node_();
 
-    Status apply_expected_replica(const ExpectedReplica& instruction);
-    Optional<ReplicaID> find_local_leader_replica(const ShardID& shard_id) const;
-    ReplicaInitParam make_replica_init_param(const ExpectedReplica& expects) const;
-    meta_rpc::HeartbeatRequest make_heartbeat_request() const;
+    Status apply_expected_replica_(const ExpectedReplica& instruction);
+    Optional<ReplicaID> find_local_leader_replica_(const ShardID& shard_id) const;
+    ReplicaInitParam make_replica_init_param_(const ExpectedReplica& expects) const;
+    meta_rpc::HeartbeatRequest make_heartbeat_request_() const;
 
     NodeAgentConf conf_;
 

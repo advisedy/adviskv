@@ -28,8 +28,8 @@ public:
     bool has_quorum(int ack_count) const;
 
 private:
-    void reset_voters(const std::vector<PeerMember>& voters);
-    const RaftMember* find_raft_member(const ReplicaID& replica_id) const;
+    void reset_voters_(const std::vector<PeerMember>& voters);
+    const RaftMember* find_raft_member_(const ReplicaID& replica_id) const;
 
     std::vector<RaftMember> members_;
 };

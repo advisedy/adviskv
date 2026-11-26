@@ -36,9 +36,9 @@ private:
         std::string error_msg;
     };
 
-    Status read_wal_batch_unlocked(std::vector<LogEntry>& entries) const;
-    Status read_wal_from_disk(const std::string& path, WalReadResult& result) const;
-    Status rewrite_wal_unlocked(const std::vector<LogEntry>& entries);
+    Status read_wal_batch_unlocked_(std::vector<LogEntry>& entries) const;
+    Status read_wal_from_disk_(const std::string& path, WalReadResult& result) const;
+    Status rewrite_wal_unlocked_(const std::vector<LogEntry>& entries);
 
     std::string wal_path_;
     std::string dir_path_;

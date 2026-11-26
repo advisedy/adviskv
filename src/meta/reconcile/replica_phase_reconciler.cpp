@@ -57,7 +57,7 @@ ReplicaPhase project_phase_from_observed_facts(const MetaStoreTxn& txn, const Re
 
 ReplicaPhaseReconciler::ReplicaPhaseReconciler(MetaStore* store) : store_(store) {}
 
-Status ReplicaPhaseReconciler::run() {
+Status ReplicaPhaseReconciler::run_() {
     if (store_ == nullptr) {
         return Status{StatusCode::INVALID_ARGUMENT, "store is nullptr"};
     }
@@ -66,13 +66,13 @@ Status ReplicaPhaseReconciler::run() {
         std::vector<Replica> replicas;
         RETURN_IF_INVALID_STATUS(txn.list_replicas(replicas))
         for (Replica& replica : replicas) {
-            RETURN_IF_INVALID_STATUS(reconcile_replica_phase(txn, replica))
+            RETURN_IF_INVALID_STATUS(reconcile_replica_phase_(txn, replica))
         }
         return Status::OK();
     });
 }
 
-Status ReplicaPhaseReconciler::reconcile_replica_phase(MetaStoreTxn& txn, Replica& replica) {
+Status ReplicaPhaseReconciler::reconcile_replica_phase_(MetaStoreTxn& txn, Replica& replica) {
     ReplicaObservedOr observed_or;
     RETURN_IF_INVALID_STATUS(txn.get_replica_observed(replica.replica_id, observed_or))
     ReplicaPhase next_phase = project_phase_from_observed_facts(txn, replica, observed_or);

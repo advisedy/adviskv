@@ -68,13 +68,13 @@ public:
     Status list_replica_groups(std::vector<ReplicaGroup>& out) const;
 
 private:
-    const DurableData& durable() const { return durable_.get(); }
-    const RuntimeData& runtime() const { return runtime_.get(); }
-    const MetaIndex& index() const { return index_.get(); }
-    DurableData& mutable_durable() { return durable_.mutable_of(); }
-    RuntimeData& mutable_runtime() { return runtime_.mutable_of(); }
-    MetaIndex& mutable_index() { return index_.mutable_of(); }
-    void mark_durable_dirty() { durable_dirty_ = true; }
+    const DurableData& get_durable_() const { return durable_.get(); }
+    const RuntimeData& get_runtime_() const { return runtime_.get(); }
+    const MetaIndex& get_index_() const { return index_.get(); }
+    DurableData& mutable_durable_() { return durable_.mutable_of(); }
+    RuntimeData& mutable_runtime_() { return runtime_.mutable_of(); }
+    MetaIndex& mutable_index_() { return index_.mutable_of(); }
+    void mark_durable_dirty_() { durable_dirty_ = true; }
 
     CowValue<DurableData> durable_;
     CowValue<RuntimeData> runtime_;

@@ -14,7 +14,7 @@ namespace adviskv::meta {
 
 RouteReconciler::RouteReconciler(MetaStore* store) : store_(store) {}
 
-Status RouteReconciler::run() {
+Status RouteReconciler::run_() {
     if (store_ == nullptr) {
         Status error{StatusCode::INVALID_ARGUMENT, "store is nullptr"};
         LOG_ERROR("[RouteReconciler] reconcile skipped, msg={}", error.msg());
@@ -29,7 +29,7 @@ Status RouteReconciler::run() {
     for (auto& table : tables) {
         for (const ShardRange& range : table.spec.shard_ranges) {
             ShardIndex i = range.shard_index;
-            Status s = check_shard_route(table, to<ShardIndex>(i));
+            Status s = check_shard_route_(table, to<ShardIndex>(i));
             if (s.fail()) {
                 LOG_WARN(
                         "[RouteReconciler] route task update shard route failed, "
@@ -44,7 +44,7 @@ Status RouteReconciler::run() {
     return Status::OK();
 }
 
-Status RouteReconciler::check_shard_route(const Table& table, ShardIndex shard_index) {
+Status RouteReconciler::check_shard_route_(const Table& table, ShardIndex shard_index) {
     ADVISKV_METRICS_TIMER("meta_route_check_shard_route");
     ADVISKV_METRICS_COUNTER("meta_route_check_shard_route_request");
 

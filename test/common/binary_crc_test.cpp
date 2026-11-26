@@ -109,7 +109,7 @@ protected:
         std::filesystem::remove_all(dir_, ec);
     }
 
-    void set_bytes(const std::vector<uint8_t>& bytes) {
+    void set_bytes_(const std::vector<uint8_t>& bytes) {
         reader_.reset();
         ASSERT_TRUE(file_.close().ok());
         if (GetParam() == ReaderKind::BUFFER) {
@@ -135,7 +135,7 @@ protected:
 };
 
 TEST_P(BinaryCrcReaderTest, ReaderReportsEofAndConsumesPartialRead) {
-    ASSERT_NO_FATAL_FAILURE(set_bytes({1, 2, 3}));
+    ASSERT_NO_FATAL_FAILURE(set_bytes_({1, 2, 3}));
     uint8_t data[4] = {};
     EXPECT_EQ(reader_->read_raw(data, sizeof(data)).code(), StatusCode::PARTIAL_READ);
     EXPECT_EQ(data[0], 1);
@@ -147,9 +147,9 @@ TEST_P(BinaryCrcReaderTest, ReaderReportsEofAndConsumesPartialRead) {
 
 TEST_P(BinaryCrcReaderTest, PlainDecodePropagatesReaderStatus) {
     int32_t value{0};
-    ASSERT_NO_FATAL_FAILURE(set_bytes({}));
+    ASSERT_NO_FATAL_FAILURE(set_bytes_({}));
     EXPECT_EQ(binary::decode(*reader_, value).code(), StatusCode::GET_EOF);
-    ASSERT_NO_FATAL_FAILURE(set_bytes({1, 2}));
+    ASSERT_NO_FATAL_FAILURE(set_bytes_({1, 2}));
     EXPECT_EQ(binary::decode(*reader_, value).code(), StatusCode::PARTIAL_READ);
 }
 
@@ -159,7 +159,7 @@ TEST_P(BinaryCrcReaderTest, ReadsConsecutiveRecordsAndNormalEof) {
     for (const std::string& value : values) {
         ASSERT_TRUE(binary::encode_crc(value, writer).ok());
     }
-    ASSERT_NO_FATAL_FAILURE(set_bytes(writer.take()));
+    ASSERT_NO_FATAL_FAILURE(set_bytes_(writer.take()));
     std::string restored;
     for (const std::string& value : values) {
         ASSERT_TRUE(binary::decode_crc(*reader_, restored).ok());
@@ -174,7 +174,7 @@ TEST_P(BinaryCrcReaderTest, EveryNonemptyTruncatedPrefixIsPartialRecord) {
     const std::vector<uint8_t> bytes = writer.take();
     for (size_t size = 0; size < bytes.size(); ++size) {
         SCOPED_TRACE(size);
-        ASSERT_NO_FATAL_FAILURE(set_bytes(std::vector<uint8_t>(bytes.begin(), bytes.begin() + size)));
+        ASSERT_NO_FATAL_FAILURE(set_bytes_(std::vector<uint8_t>(bytes.begin(), bytes.begin() + size)));
         std::string value;
         EXPECT_EQ(binary::decode_crc(*reader_, value).code(),
                   size == 0 ? StatusCode::GET_EOF : StatusCode::PARTIAL_READ);
@@ -186,7 +186,7 @@ TEST_P(BinaryCrcReaderTest, RejectsInvalidPayloadLengths) {
         SCOPED_TRACE(length);
         std::vector<uint8_t> bytes;
         append_raw(bytes, length);
-        ASSERT_NO_FATAL_FAILURE(set_bytes(bytes));
+        ASSERT_NO_FATAL_FAILURE(set_bytes_(bytes));
         int32_t value{0};
         EXPECT_EQ(binary::decode_crc(*reader_, value).code(), StatusCode::ERROR);
     }
@@ -197,7 +197,7 @@ TEST_P(BinaryCrcReaderTest, RejectsCrcMismatch) {
     ASSERT_TRUE(binary::encode_crc(int32_t{7}, writer).ok());
     std::vector<uint8_t> bytes = writer.take();
     bytes.back() ^= 1;
-    ASSERT_NO_FATAL_FAILURE(set_bytes(bytes));
+    ASSERT_NO_FATAL_FAILURE(set_bytes_(bytes));
     int32_t value{0};
     EXPECT_EQ(binary::decode_crc(*reader_, value).msg(), "crc mismatch");
 }
@@ -206,13 +206,13 @@ TEST_P(BinaryCrcReaderTest, CompletePayloadDecodeFailureIsNotNormalEof) {
     // string 的长度字段完整，但缺正文；外层 CRC 仍然正确，不能当成文件读完了。
     std::vector<uint8_t> payload;
     append_raw(payload, int32_t{1});
-    ASSERT_NO_FATAL_FAILURE(set_bytes(make_record(payload)));
+    ASSERT_NO_FATAL_FAILURE(set_bytes_(make_record(payload)));
     std::string value;
     EXPECT_EQ(binary::decode_crc(*reader_, value).code(), StatusCode::ERROR);
 }
 
 TEST_P(BinaryCrcReaderTest, CompletePayloadPartialFieldIsNotPartialRecord) {
-    ASSERT_NO_FATAL_FAILURE(set_bytes(make_record({1, 2})));
+    ASSERT_NO_FATAL_FAILURE(set_bytes_(make_record({1, 2})));
     int32_t value{0};
     EXPECT_EQ(binary::decode_crc(*reader_, value).code(), StatusCode::ERROR);
 }
@@ -221,7 +221,7 @@ TEST_P(BinaryCrcReaderTest, RejectsPayloadTrailingBytes) {
     std::vector<uint8_t> payload;
     append_raw(payload, int32_t{7});
     payload.push_back(1);
-    ASSERT_NO_FATAL_FAILURE(set_bytes(make_record(payload)));
+    ASSERT_NO_FATAL_FAILURE(set_bytes_(make_record(payload)));
     int32_t value{0};
     EXPECT_EQ(binary::decode_crc(*reader_, value).msg(), "crc payload has trailing bytes");
 }

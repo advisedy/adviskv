@@ -7,22 +7,22 @@
 namespace adviskv::storage {
 
 void RaftCore::tick(RaftEffects& effects) {
-    if (ensure_ready().fail()) return;
+    if (ensure_ready_().fail()) return;
 
     if (election_.is_leader()) {
-        heartbeat_tick_trigger_.tick([&]() { broadcast_append_entries(effects); });
-        maybe_promote_ready_learner(effects);
+        heartbeat_tick_trigger_.tick([&]() { broadcast_append_entries_(effects); });
+        maybe_promote_ready_learner_(effects);
     } else {
-        election_tick_trigger_.tick([&]() { become_pre_candidate(effects); });
+        election_tick_trigger_.tick([&]() { become_pre_candidate_(effects); });
     }
 }
 
-void RaftCore::become_pre_candidate(RaftEffects& effects) {
-    if (ensure_ready().fail()) return;
+void RaftCore::become_pre_candidate_(RaftEffects& effects) {
+    if (ensure_ready_().fail()) return;
     if (!membership_.is_voter(self_id_)) return;
     if (election_.is_leader()) return;
 
-    clear_recent_leader_active();
+    clear_recent_leader_active_();
     read_only_.abort_all(effects.aborted_reads);
     ReplicaRole old_role = election_.role();
     election_.become_pre_candidate();
@@ -36,17 +36,17 @@ void RaftCore::become_pre_candidate(RaftEffects& effects) {
     election_tick_trigger_.reset();
 
     if (membership_.has_quorum(election_.pre_vote_granted_count())) {
-        become_candidate(effects);
+        become_candidate_(effects);
         return;
     }
 
     for (const PeerMember& member : membership_.voters()) {
         if (member.replica_id == self_id_) continue;
-        send_pre_vote_to(member, effects);
+        send_pre_vote_to_(member, effects);
     }
 }
 
-void RaftCore::send_pre_vote_to(const PeerMember& member, RaftEffects& effects) {
+void RaftCore::send_pre_vote_to_(const PeerMember& member, RaftEffects& effects) {
     RaftMessage msg;
     msg.type = RaftMessageType::PRE_VOTE;
     msg.target = member;
@@ -58,10 +58,10 @@ void RaftCore::send_pre_vote_to(const PeerMember& member, RaftEffects& effects) 
     effects.messages.push_back(std::move(msg));
 }
 
-void RaftCore::become_candidate(RaftEffects& effects) {
-    if (ensure_ready().fail()) return;
+void RaftCore::become_candidate_(RaftEffects& effects) {
+    if (ensure_ready_().fail()) return;
     if (!membership_.is_voter(self_id_)) return;
-    clear_recent_leader_active();
+    clear_recent_leader_active_();
     read_only_.abort_all(effects.aborted_reads);
     Term previous_term = election_.current_term();
     election_.become_candidate();
@@ -70,25 +70,25 @@ void RaftCore::become_candidate(RaftEffects& effects) {
             "last_log_index:{}, last_log_term:{}, granted_vote_count:{}",
             self_id_.to_string(), previous_term, election_.current_term(), raft_log_.last_log_index(),
             raft_log_.last_log_term(), election_.granted_vote_count());
-    record_hard_state(effects);
+    record_hard_state_(effects);
 
     heartbeat_tick_trigger_.stop();
     election_tick_trigger_.reset();
 
     // 如果只有一个节点的话，就直接当选
     if (membership_.has_quorum(election_.granted_vote_count())) {
-        become_leader(effects);
+        become_leader_(effects);
         return;
     }
 
     // 给所有 peer 发 RequestVote
     for (const PeerMember& member : membership_.voters()) {
         if (member.replica_id == self_id_) continue;
-        send_request_vote_to(member, effects);
+        send_request_vote_to_(member, effects);
     }
 }
 
-void RaftCore::send_request_vote_to(const PeerMember& member, RaftEffects& effects) {
+void RaftCore::send_request_vote_to_(const PeerMember& member, RaftEffects& effects) {
     RaftMessage msg;
     msg.type = RaftMessageType::REQUEST_VOTE;
     msg.target = member;
@@ -100,7 +100,7 @@ void RaftCore::send_request_vote_to(const PeerMember& member, RaftEffects& effec
     effects.messages.push_back(std::move(msg));
 }
 
-Status RaftCore::ensure_vote_preconditions(const RequestVoteParam& param) const {
+Status RaftCore::ensure_vote_preconditions_(const RequestVoteParam& param) const {
     if (!membership_.is_voter(self_id_)) {
         LOG_WARN(
                 "[RaftCore Election] replica:{} reject vote because self is "
@@ -115,7 +115,7 @@ Status RaftCore::ensure_vote_preconditions(const RequestVoteParam& param) const 
                 self_id_.to_string(), param.from_replica_id.to_string(), param.term, election_.current_term());
         return Status::ERROR("candidate is not voter");
     }
-    Status ready_status = ensure_ready();
+    Status ready_status = ensure_ready_();
     if (ready_status.fail()) {
         LOG_WARN(
                 "[RaftCore Election] replica:{} reject vote because raft is not ready, from:{}, "
@@ -140,7 +140,7 @@ void RaftCore::handle_pre_vote(const PreVoteParam& param, PreVoteResult& result,
         return;
     }
 
-    if (ensure_vote_preconditions(param).fail()) {
+    if (ensure_vote_preconditions_(param).fail()) {
         return;
     }
 
@@ -151,7 +151,7 @@ void RaftCore::handle_pre_vote(const PreVoteParam& param, PreVoteResult& result,
         return;
     }
 
-    if (is_recent_leader_active()) {
+    if (is_recent_leader_active_()) {
         LOG_DEBUG("[RaftCore Election] replica:{} reject PreVote because recent leader is still active, "
                   "from:{}, request_term:{}, current_term:{}, role:{}",
                   self_id_.to_string(), param.from_replica_id.to_string(), param.term, election_.current_term(),
@@ -160,7 +160,7 @@ void RaftCore::handle_pre_vote(const PreVoteParam& param, PreVoteResult& result,
     }
 
     // 如果比人家的新 （是一定会新，不包括相等）
-    if (later_than_other(param.last_log_term, param.last_log_index)) {
+    if (later_than_other_(param.last_log_term, param.last_log_index)) {
         LOG_DEBUG(
                 "[RaftCore Election] replica:{} reject PreVote because log is more up-to-date, from:{}, "
                 "request_last_log:{}:{}, self_last_log:{}:{}",
@@ -175,7 +175,7 @@ void RaftCore::handle_pre_vote(const PreVoteParam& param, PreVoteResult& result,
 }
 
 void RaftCore::handle_pre_vote_response(const ReplicaID& from, const PreVoteResult& result, RaftEffects& effects) {
-    Status ready_status = ensure_ready();
+    Status ready_status = ensure_ready_();
     if (ready_status.fail()) {
         return;
     }
@@ -196,7 +196,7 @@ void RaftCore::handle_pre_vote_response(const ReplicaID& from, const PreVoteResu
             result.vote_granted);
 
     if (result.term > election_.current_term()) {
-        become_follower(result.term, effects);
+        become_follower_(result.term, effects);
         return;
     }
 
@@ -229,7 +229,7 @@ void RaftCore::handle_pre_vote_response(const ReplicaID& from, const PreVoteResu
               election_.pre_vote_granted_count(), from.to_string());
 
     if (membership_.has_quorum(election_.pre_vote_granted_count())) {
-        become_candidate(effects);
+        become_candidate_(effects);
     }
 }
 
@@ -237,7 +237,7 @@ void RaftCore::handle_request_vote(const RequestVoteParam& param, RequestVoteRes
     result.term = election_.current_term();
     result.vote_granted = false;
 
-    if (ensure_vote_preconditions(param).fail()) {
+    if (ensure_vote_preconditions_(param).fail()) {
         return;
     }
 
@@ -256,11 +256,11 @@ void RaftCore::handle_request_vote(const RequestVoteParam& param, RequestVoteRes
                 self_id_.to_string(), param.from_replica_id.to_string(), param.term, election_.current_term(),
                 param.last_log_index, param.last_log_term, raft_log_.last_log_index(), raft_log_.last_log_term(),
                 to<int32>(election_.role()));
-        become_follower(param.term, effects);
+        become_follower_(param.term, effects);
         result.term = election_.current_term();
     }
 
-    if (later_than_other(param.last_log_term, param.last_log_index)) {
+    if (later_than_other_(param.last_log_term, param.last_log_index)) {
         return;
     }
 
@@ -271,7 +271,7 @@ void RaftCore::handle_request_vote(const RequestVoteParam& param, RequestVoteRes
     if (election_.grant_vote_to(param.from_replica_id)) {
         LOG_DEBUG("replica:{} vote to {}, current_term:{}", self_id_.to_string(), param.from_replica_id.to_string(),
                   election_.current_term());
-        record_hard_state(effects);
+        record_hard_state_(effects);
         result.vote_granted = true;
         election_tick_trigger_.clear();
     } else {
@@ -285,7 +285,7 @@ void RaftCore::handle_request_vote(const RequestVoteParam& param, RequestVoteRes
 }
 
 void RaftCore::handle_vote_response(const ReplicaID& from, const RequestVoteResult& result, RaftEffects& effects) {
-    Status ready_status = ensure_ready();
+    Status ready_status = ensure_ready_();
     if (ready_status.fail()) {
         LOG_DEBUG(
                 "[RaftCore Election] replica:{} ignore RequestVote response because raft is not ready, "
@@ -310,7 +310,7 @@ void RaftCore::handle_vote_response(const ReplicaID& from, const RequestVoteResu
     }
 
     if (result.term > election_.current_term()) {
-        become_follower(result.term, effects);
+        become_follower_(result.term, effects);
         return;
     }
 
@@ -339,33 +339,33 @@ void RaftCore::handle_vote_response(const ReplicaID& from, const RequestVoteResu
             self_id_.to_string(), from.to_string(), election_.granted_vote_count());
 
     if (membership_.has_quorum(election_.granted_vote_count())) {
-        become_leader(effects);
+        become_leader_(effects);
     }
 }
 
-void RaftCore::become_follower(Term later_term, RaftEffects& effects) {
+void RaftCore::become_follower_(Term later_term, RaftEffects& effects) {
     assert(later_term >= election_.current_term());
 
     LOG_INFO("[RaftCore Election] replica:{} become follower, old_role:{}, old_term:{}, new_term:{}",
              self_id_.to_string(), to<int32>(election_.role()), election_.current_term(), later_term);
 
-    clear_recent_leader_active();
+    clear_recent_leader_active_();
     read_only_.abort_all(effects.aborted_reads);
     heartbeat_tick_trigger_.stop();
     election_tick_trigger_.reset();
 
     if (election_.become_follower(later_term)) {
-        record_hard_state(effects);
+        record_hard_state_(effects);
     }
 }
 
-void RaftCore::become_leader(RaftEffects& effects) {
-    if (ensure_ready().fail()) return;
+void RaftCore::become_leader_(RaftEffects& effects) {
+    if (ensure_ready_().fail()) return;
     if (!membership_.is_voter(self_id_)) return;
 
     LOG_INFO("[RaftCore Election] replica:{} become leader, term:{}, last_log_index:{}, last_log_term:{}",
              self_id_.to_string(), election_.current_term(), raft_log_.last_log_index(), raft_log_.last_log_term());
-    clear_recent_leader_active();
+    clear_recent_leader_active_();
     election_.become_leader();
 
     election_tick_trigger_.stop();
@@ -375,10 +375,10 @@ void RaftCore::become_leader(RaftEffects& effects) {
 
     append_new_entry(ProposeParam::noop(), effects);
     // 立即广播（含 no-op），相当于心跳 + 日志复制合一
-    broadcast_append_entries(effects);
+    broadcast_append_entries_(effects);
 
     if (membership_.has_quorum(1)) {
-        try_update_commit_index(effects);
+        try_update_commit_index_(effects);
     }
 }
 

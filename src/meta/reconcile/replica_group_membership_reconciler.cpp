@@ -88,7 +88,7 @@ Status retire_members(MetaStoreTxn& txn, ReplicaGroup& group, const std::vector<
 ReplicaGroupMembershipReconciler::ReplicaGroupMembershipReconciler(MetaStore* store, NodeSelector* selector)
         : store_(store), selector_(selector) {}
 
-Status ReplicaGroupMembershipReconciler::run() {
+Status ReplicaGroupMembershipReconciler::run_() {
     if (store_ == nullptr) {
         Status status{StatusCode::INVALID_ARGUMENT, "store is nullptr"};
         LOG_ERROR("[ReplicaGroupMembership] reconcile skipped, msg={}", status.msg());
@@ -103,7 +103,7 @@ Status ReplicaGroupMembershipReconciler::run() {
     }
 
     for (const ReplicaGroup& group : groups) {
-        status = reconcile_group(group);
+        status = reconcile_group_(group);
         if (status.fail()) {
             LOG_WARN(
                     "[ReplicaGroupMembership] reconcile failed, shard=({},{}), "
@@ -114,7 +114,7 @@ Status ReplicaGroupMembershipReconciler::run() {
     return Status::OK();
 }
 
-Status ReplicaGroupMembershipReconciler::reconcile_group(const ReplicaGroup& group) {
+Status ReplicaGroupMembershipReconciler::reconcile_group_(const ReplicaGroup& group) {
     {
         std::stringstream ids;  // replica_ids
         for (const ReplicaID& rid : group.desired_members) {
@@ -189,9 +189,9 @@ Status ReplicaGroupMembershipReconciler::reconcile_group(const ReplicaGroup& gro
     // 对于 replica_count = 0 的特判
     if (target == 0) {
         if (member_count > 0) {
-            return remove_members(current_group, member_count);
+            return remove_members_(current_group, member_count);
         }
-        return cleanup_group(current_group);
+        return cleanup_group_(current_group);
     }
 
     // 先把正常，并且不是要删除的replca进行补成员，
@@ -199,7 +199,7 @@ Status ReplicaGroupMembershipReconciler::reconcile_group(const ReplicaGroup& gro
         LOG_DEBUG(
                 "[ReplicaGroupMembershipReconciler] reconcile_group, add members, shard_id:{}, healthy_count:{}, target:{}, count_to_add:{}",
                 current_group.shard_id.to_string(), healthy_count, target, target - healthy_count);
-        return add_members(current_group, target - healthy_count);
+        return add_members_(current_group, target - healthy_count);
     }
 
     if (current_group.mode == ReplicaGroupMode::RAFT_RECONFIG) {
@@ -211,7 +211,7 @@ Status ReplicaGroupMembershipReconciler::reconcile_group(const ReplicaGroup& gro
                         "[ReplicaGroupMembershipReconciler] reconcile_group, remove victim after raft reconfig, shard_id:{}, victim:{}",
                         current_group.shard_id.to_string(), remove_victim->to_string());
 
-                return remove_specific_members(current_group, {remove_victim.value()});
+                return remove_specific_members_(current_group, {remove_victim.value()});
             }
             LOG_DEBUG(
                     "[ReplicaGroupMembershipReconciler] reconcile_group, wait victim become non-member, shard_id:{}, victim:{}",
@@ -219,7 +219,7 @@ Status ReplicaGroupMembershipReconciler::reconcile_group(const ReplicaGroup& gro
 
             return Status::OK();
         }
-        return cleanup_group(current_group);
+        return cleanup_group_(current_group);
     }
 
     // current_group.mode == ReplicaGroupMode::BOOTSTRAP
@@ -229,23 +229,23 @@ Status ReplicaGroupMembershipReconciler::reconcile_group(const ReplicaGroup& gro
                 "[ReplicaGroupMembershipReconciler] reconcile_group, remove bad members, shard_id:{}, bad_member_count:{}",
                 current_group.shard_id.to_string(), bad_members.size());
 
-        return remove_specific_members(current_group, bad_members);
+        return remove_specific_members_(current_group, bad_members);
     }
     if (member_count > target) {
         LOG_DEBUG(
                 "[ReplicaGroupMembershipReconciler] reconcile_group, shrink members, shard_id:{}, member_count:{}, target:{}, count_to_remove:{}",
                 current_group.shard_id.to_string(), member_count, target, member_count - target);
 
-        return remove_members(current_group, member_count - target);
+        return remove_members_(current_group, member_count - target);
     }
     LOG_DEBUG("[ReplicaGroupMembershipReconciler] reconcile_group, cleanup group, shard_id:{}",
               current_group.shard_id.to_string());
 
-    return cleanup_group(current_group);
+    return cleanup_group_(current_group);
 }
 
 // 负责ReplicaGroup的Mode修改，replica的物理逻辑删除
-Status ReplicaGroupMembershipReconciler::cleanup_group(const ReplicaGroup& group) {
+Status ReplicaGroupMembershipReconciler::cleanup_group_(const ReplicaGroup& group) {
     return store_->write_with([&](MetaStoreTxn& txn) -> Status {
         ReplicaGroupOr current_or;
         RETURN_IF_INVALID_STATUS(txn.get_replica_group(group.shard_id, current_or))
@@ -283,7 +283,7 @@ Status ReplicaGroupMembershipReconciler::cleanup_group(const ReplicaGroup& group
 }
 
 // TODO111 吧count_to_add改一下名字
-Status ReplicaGroupMembershipReconciler::add_members(const ReplicaGroup& group, int32_t count_to_add) {
+Status ReplicaGroupMembershipReconciler::add_members_(const ReplicaGroup& group, int32_t count_to_add) {
     RETURN_IF_NULLPTR(selector_, "selector is nullptr")
     RETURN_IF_INVALID_CONDITION(count_to_add > 0, "count_to_add must be > 0")
 
@@ -395,7 +395,7 @@ Status ReplicaGroupMembershipReconciler::add_members(const ReplicaGroup& group, 
 }
 
 // 此时说明target_replica_count = 0 或者 mode是BOOSTRAP那个
-Status ReplicaGroupMembershipReconciler::remove_members(const ReplicaGroup& group, int32_t count_to_remove) {
+Status ReplicaGroupMembershipReconciler::remove_members_(const ReplicaGroup& group, int32_t count_to_remove) {
     RETURN_IF_INVALID_CONDITION(count_to_remove > 0, "count_to_remove must be > 0")
 
     return store_->write_with([&](MetaStoreTxn& txn) -> Status {
@@ -414,7 +414,7 @@ Status ReplicaGroupMembershipReconciler::remove_members(const ReplicaGroup& grou
     });
 }
 
-Status ReplicaGroupMembershipReconciler::remove_specific_members(const ReplicaGroup& group,
+Status ReplicaGroupMembershipReconciler::remove_specific_members_(const ReplicaGroup& group,
                                                                  const std::vector<ReplicaID>& victims) {
     if (victims.empty()) return Status::OK();
 

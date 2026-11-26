@@ -227,7 +227,7 @@ protected:
         fs::remove_all(base_dir_, ec);
     }
 
-    NodeAgentConf valid_conf() const {
+    NodeAgentConf valid_conf_() const {
         NodeAgentConf conf;
         conf.node_id = "node-1";
         conf.ip = "127.0.0.1";
@@ -239,13 +239,13 @@ protected:
         conf.heartbeat_interval_ms = 20;
         conf.register_interval_ms = 30 * 1000;
         conf.first_sync_retry_ms = 10;
-        conf.replica_ops = noop_replica_ops();
+        conf.replica_ops = noop_replica_ops_();
         return conf;
     }
 
-    NodeAgentReplicaOps noop_replica_ops() const { return make_noop_replica_ops(); }
+    NodeAgentReplicaOps noop_replica_ops_() const { return make_noop_replica_ops(); }
 
-    NodeAgentReplicaOps replica_manager_ops(ReplicaManager* replica_manager) const {
+    NodeAgentReplicaOps replica_manager_ops_(ReplicaManager* replica_manager) const {
         NodeAgentReplicaOps ops;
         ops.list_replicas = [replica_manager] { return replica_manager->get_replicas(); };
         ops.create_replica = [replica_manager](const ReplicaInitParam& param) {
@@ -263,7 +263,7 @@ protected:
         return ops;
     }
 
-    ReplicaInitParam make_replica_param() const {
+    ReplicaInitParam make_replica_param_() const {
         ReplicaID replica_id{101, 7, 0};
         Endpoint endpoint{"127.0.0.1", 50050};
         return ReplicaInitParam{
@@ -275,7 +275,7 @@ protected:
         };
     }
 
-    pb::ExpectedReplica make_expected_replica(ExpectedReplicaType type, const ReplicaID& replica_id,
+    pb::ExpectedReplica make_expected_replica_(ExpectedReplicaType type, const ReplicaID& replica_id,
                                                     int32_t port = 50050) const {
         Endpoint endpoint{"127.0.0.1", port};
         pb::ExpectedReplica expected;
@@ -294,10 +294,10 @@ protected:
 // 检测 NodeAgent 启动后会注册节点，并周期性上报本地 replica 心跳。
 TEST_F(NodeAgentTest, StartRegistersNodeAndSendsPeriodicHeartbeat) {
     ReplicaManager replica_manager(base_dir_.string());
-    ASSERT_TRUE(replica_manager.add_replica(make_replica_param()).ok());
+    ASSERT_TRUE(replica_manager.add_replica(make_replica_param_()).ok());
 
-    NodeAgentConf conf = valid_conf();
-    conf.replica_ops = replica_manager_ops(&replica_manager);
+    NodeAgentConf conf = valid_conf_();
+    conf.replica_ops = replica_manager_ops_(&replica_manager);
 
     NodeAgent agent;
     Status status = agent.init(std::move(conf));
@@ -336,8 +336,8 @@ TEST_F(NodeAgentTest, HeartbeatAppliesExpectedReplicaCreateAndDelete) {
     ReplicaID create_id{101, 7, 0};
     ReplicaID delete_id{101, 8, 0};
     fake_meta_.service().set_next_expects({
-            make_expected_replica(ExpectedReplicaType::PRESENT, create_id),
-            make_expected_replica(ExpectedReplicaType::ABSENT, delete_id),
+            make_expected_replica_(ExpectedReplicaType::PRESENT, create_id),
+            make_expected_replica_(ExpectedReplicaType::ABSENT, delete_id),
     });
 
     std::mutex mutex;
@@ -359,7 +359,7 @@ TEST_F(NodeAgentTest, HeartbeatAppliesExpectedReplicaCreateAndDelete) {
     ops.add_member = [](const ReplicaID&, const PeerMember&) { return Status::OK(); };
     ops.remove_member = [](const ReplicaID&, const ReplicaID&) { return Status::OK(); };
 
-    NodeAgentConf conf = valid_conf();
+    NodeAgentConf conf = valid_conf_();
     conf.replica_ops = std::move(ops);
 
     NodeAgent agent;
@@ -394,7 +394,7 @@ TEST_F(NodeAgentTest, HeartbeatFailureDoesNotReRegisterImmediately) {
     ops.add_member = [](const ReplicaID&, const PeerMember&) { return Status::OK(); };
     ops.remove_member = [](const ReplicaID&, const ReplicaID&) { return Status::OK(); };
 
-    NodeAgentConf conf = valid_conf();
+    NodeAgentConf conf = valid_conf_();
     conf.replica_ops = std::move(ops);
 
     NodeAgent agent;
@@ -414,7 +414,7 @@ TEST_F(NodeAgentTest, HeartbeatFailureDoesNotReRegisterImmediately) {
 TEST_F(NodeAgentTest, RegisterTaskRetriesAfterFailedRegister) {
     fake_meta_.service().set_next_register_status(Status::INVALID_ARGUMENT("node register rejected once"));
 
-    NodeAgentConf conf = valid_conf();
+    NodeAgentConf conf = valid_conf_();
     conf.register_interval_ms = 30 * 1000;
     conf.first_sync_retry_ms = 10;
 

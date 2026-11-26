@@ -13,11 +13,11 @@ class TickTrigger {
 public:
     using TickLimitFunc = std::function<int32()>;
 
-    explicit TickTrigger(int32 limit_cnt) : limit_cnt_(checked_limit(limit_cnt)) {}
+    explicit TickTrigger(int32 limit_cnt) : limit_cnt_(checked_limit_(limit_cnt)) {}
 
     explicit TickTrigger(TickLimitFunc limit_func) : limit_func_(std::move(limit_func)) {
         assert(limit_func_);
-        limit_cnt_ = make_next_limit();
+        limit_cnt_ = make_next_limit_();
     }
 
     // 下面返回值是bool的函数，true都是代表着触发了一次函数
@@ -25,7 +25,7 @@ public:
         if (stop_flag_) return false;
 
         cur_cnt_++;
-        return is_catch_up_limit();
+        return is_catch_up_limit_();
     }
 
     template <typename Func>
@@ -43,13 +43,13 @@ public:
     bool reset() {
         stop_flag_ = false;
         cur_cnt_ = 0;
-        limit_cnt_ = make_next_limit();
-        return is_catch_up_limit();
+        limit_cnt_ = make_next_limit_();
+        return is_catch_up_limit_();
     }
 
     bool reset(int32 limit_cnt) {
         limit_func_ = TickLimitFunc{};
-        limit_cnt_ = checked_limit(limit_cnt);
+        limit_cnt_ = checked_limit_(limit_cnt);
         return reset();
     }
 
@@ -70,25 +70,25 @@ public:
     int32 get_limit_cnt() const { return limit_cnt_; }
 
 private:
-    static int32 checked_limit(int32 limit_cnt) {
+    static int32 checked_limit_(int32 limit_cnt) {
         assert(limit_cnt >= 0);
         return limit_cnt;
     }
 
-    int32 make_next_limit() const {
+    int32 make_next_limit_() const {
         if (!limit_func_) {
             return limit_cnt_;
         }
-        return TickTrigger::checked_limit(limit_func_());
+        return TickTrigger::checked_limit_(limit_func_());
     }
 
-    bool is_catch_up_limit() {
+    bool is_catch_up_limit_() {
         if (cur_cnt_ < limit_cnt_) {
             return false;
         }
 
         cur_cnt_ = 0;
-        limit_cnt_ = make_next_limit();
+        limit_cnt_ = make_next_limit_();
         return true;
     }
 

@@ -12,7 +12,7 @@
 
 namespace adviskv::storage {
 
-RaftMembership::RaftMembership(const std::vector<PeerMember>& voters) { reset_voters(voters); }
+RaftMembership::RaftMembership(const std::vector<PeerMember>& voters) { reset_voters_(voters); }
 
 std::vector<PeerMember> RaftMembership::peer_members() const {
     std::vector<PeerMember> peers;
@@ -45,28 +45,28 @@ std::vector<PeerMember> RaftMembership::learners() const {
 
 const std::vector<RaftMember>& RaftMembership::raft_members() const { return members_; }
 
-const RaftMember* RaftMembership::find_raft_member(const ReplicaID& replica_id) const {
+const RaftMember* RaftMembership::find_raft_member_(const ReplicaID& replica_id) const {
     auto it = std::find_if(members_.begin(), members_.end(),
                            [&replica_id](const RaftMember& member) { return member.peer.replica_id == replica_id; });
     if (it == members_.end()) return nullptr;
     return &(*it);
 }
 
-bool RaftMembership::contains(const ReplicaID& replica_id) const { return find_raft_member(replica_id) != nullptr; }
+bool RaftMembership::contains(const ReplicaID& replica_id) const { return find_raft_member_(replica_id) != nullptr; }
 
 bool RaftMembership::is_voter(const ReplicaID& replica_id) const {
     return is_raft_voter(member_type(replica_id));
 }
 
 RaftMemberType RaftMembership::member_type(const ReplicaID& replica_id) const {
-    const RaftMember* member = find_raft_member(replica_id);
+    const RaftMember* member = find_raft_member_(replica_id);
     if (member == nullptr) {
         return RaftMemberType::NON_MEMBER;
     }
     return member->member_type;
 }
 
-void RaftMembership::reset_voters(const std::vector<PeerMember>& voters) {
+void RaftMembership::reset_voters_(const std::vector<PeerMember>& voters) {
     members_.clear();
     members_.reserve(voters.size());
     for (const PeerMember& voter : voters) {
@@ -77,7 +77,7 @@ void RaftMembership::reset_voters(const std::vector<PeerMember>& voters) {
 void RaftMembership::update_raft_members(const std::vector<RaftMember>& members) { members_ = members; }
 
 Status RaftMembership::add_learner(const PeerMember& member) {
-    if (const RaftMember* existing = find_raft_member(member.replica_id); existing != nullptr) {
+    if (const RaftMember* existing = find_raft_member_(member.replica_id); existing != nullptr) {
         LOG_INFO("[RaftMembership] add_learner, member already exists, replica_id:{}, member_type:{}",
                  member.replica_id.to_string(), to<int32>(existing->member_type));
         return Status::OK();

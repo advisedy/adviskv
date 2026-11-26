@@ -10,9 +10,9 @@ namespace adviskv::meta {
 
 RouteService::RouteService(MetaStore* store) : store_(store), reconciler_(store) {}
 
-Status RouteService::reconcile_all() { return reconciler_.run(); }
+Status RouteService::reconcile_all() { return reconciler_.run_(); }
 
-Status RouteService::validate_writable_route(const ShardRoute& route) {
+Status RouteService::validate_writable_route_(const ShardRoute& route) {
     if (!route.is_writable()) {
         return Status::ROUTE_NOT_FOUND("writable leader route is not ready");
     }
@@ -48,7 +48,7 @@ Status RouteService::get_table_routes(const GetTableRoutesParam& param, Table* o
             entry.shard_id = shard_id;
             if (route.has_value()) entry = *route;
             if (!param.include_unavailable) {
-                RETURN_IF_INVALID_STATUS(validate_writable_route(entry))
+                RETURN_IF_INVALID_STATUS(validate_writable_route_(entry))
             }
             entry.hash_range = range.range;
             routes.push_back(std::move(entry));

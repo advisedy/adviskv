@@ -13,7 +13,7 @@ void BackgroundTask::start(Milliseconds interval, bool run_immediately) {
     if (running_.exchange(true)) {  // 防止搞了多个background task
         return;
     }
-    thread_ = std::make_unique<std::thread>(&BackgroundTask::loop, this, interval, run_immediately);
+    thread_ = std::make_unique<std::thread>(&BackgroundTask::loop_, this, interval, run_immediately);
 }
 
 void BackgroundTask::notify() { cv_.notify_one(); }
@@ -27,10 +27,10 @@ void BackgroundTask::stop() {
         thread_->join();
         thread_.reset();
     }
-    teardown();
+    teardown_();
 }
 
-void BackgroundTask::loop(Milliseconds interval, bool run_immediately) {
+void BackgroundTask::loop_(Milliseconds interval, bool run_immediately) {
     bool first_run = run_immediately;
     while (running_) {
         if (!first_run) {

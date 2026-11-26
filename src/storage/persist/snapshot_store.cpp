@@ -133,7 +133,7 @@ Status SnapshotStore::write_snapshot_to_file(const File& file, const SnapshotDat
     return file_writer.sync();
 }
 
-Status SnapshotFileReader::initialize() {
+Status SnapshotFileReader::initialize_() {
     if (!file_.is_open()) {
         return Status::ERROR("snapshot reader is not open");
     }
@@ -234,7 +234,7 @@ Status SnapshotStore::open_reader(std::unique_ptr<SnapshotFileReader>& reader, b
     }
 
     auto candidate = std::unique_ptr<SnapshotFileReader>(new SnapshotFileReader(std::move(file)));
-    RETURN_IF_INVALID_STATUS(candidate->initialize())
+    RETURN_IF_INVALID_STATUS(candidate->initialize_())
     reader = std::move(candidate);
     return Status::OK();
 }
@@ -299,14 +299,14 @@ Status SnapshotStore::finish_snapshot_receive(const InstallSnapshotParam& param)
             return Status::ERROR("failed to open received snapshot for verify: session file missing");
         }
         SnapshotFileReader reader(std::move(verify_file));
-        RETURN_IF_INVALID_STATUS(reader.initialize())
+        RETURN_IF_INVALID_STATUS(reader.initialize_())
     }
-    RETURN_IF_INVALID_STATUS(publish_tmp_snapshot(session_path, snapshot_path_, dir_path_))
+    RETURN_IF_INVALID_STATUS(publish_tmp_snapshot_(session_path, snapshot_path_, dir_path_))
     testhook::crash_point("persist.after_remote_snapshot_publish");
     return Status::OK();
 }
 
-Status SnapshotStore::publish_tmp_snapshot(const std::string& tmp_path, const std::string& snapshot_path,
+Status SnapshotStore::publish_tmp_snapshot_(const std::string& tmp_path, const std::string& snapshot_path,
                                            const std::string& dir_path) {
     RETURN_IF_INVALID_STATUS(File::rename(tmp_path, snapshot_path))
     RETURN_IF_INVALID_STATUS(File::fsync_dir(dir_path))
@@ -338,7 +338,7 @@ Status SnapshotStore::publish_local_snapshot(LogIndex capture_index, bool& publi
         RETURN_IF_INVALID_STATUS(File::open_for_read(snapshot_path_, current_file, exists))
         if (exists) {
             SnapshotFileReader reader(std::move(current_file));
-            Status status = reader.initialize();
+            Status status = reader.initialize_();
             if (status.fail()) {
                 LOG_WARN("[SnapshotStore] current snapshot invalid, treat index as 0, status:{}",
                          status.to_string());
@@ -361,7 +361,7 @@ Status SnapshotStore::publish_local_snapshot(LogIndex capture_index, bool& publi
         return Status::OK();
     }
 
-    RETURN_IF_INVALID_STATUS(publish_tmp_snapshot(candidate_path, snapshot_path_, dir_path_))
+    RETURN_IF_INVALID_STATUS(publish_tmp_snapshot_(candidate_path, snapshot_path_, dir_path_))
     published = true;
     testhook::crash_point("persist.after_local_snapshot_publish");
     LOG_INFO("[SnapshotStore] local snapshot published, index:{}, previous_index:{}", capture_index, current_index);

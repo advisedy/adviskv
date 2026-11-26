@@ -21,9 +21,9 @@ public:
     Status reconcile_all();
 
 private:
-    Status update_node_heartbeat(MetaStoreTxn& txn, const HeartBeatParam& param);
-    Status apply_reported_replicas(MetaStoreTxn& txn, const HeartBeatParam& param);
-    Status mark_no_exist_replicas(MetaStoreTxn& txn, const HeartBeatParam& param);
+    Status update_node_heartbeat_(MetaStoreTxn& txn, const HeartBeatParam& param);
+    Status apply_reported_replicas_(MetaStoreTxn& txn, const HeartBeatParam& param);
+    Status mark_no_exist_replicas_(MetaStoreTxn& txn, const HeartBeatParam& param);
 
     MetaStore* store_{nullptr};
     NodeReconciler reconciler_;

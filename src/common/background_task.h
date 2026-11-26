@@ -32,10 +32,10 @@ public:
 
 protected:
     virtual void run() = 0;
-    virtual void teardown() {};
+    virtual void teardown_() {};
 
 private:
-    void loop(Milliseconds interval, bool run_immediately);
+    void loop_(Milliseconds interval, bool run_immediately);
 
 private:
     std::atomic<bool> running_ = false;

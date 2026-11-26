@@ -34,7 +34,7 @@ public:
     void recover();
 
 private:
-    ReplicaInitParam fill_param_runtime(ReplicaInitParam param) const;
+    ReplicaInitParam fill_param_runtime_(ReplicaInitParam param) const;
 
     mutable std::shared_mutex mutex_;
     std::shared_ptr<StorageEnv> env_;

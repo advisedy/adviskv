@@ -20,7 +20,7 @@ RaftReplication::RaftReplication(const ReplicaID& self_id, const RaftMembership&
     }
 }
 
-const RaftReplication::PeerProgress* RaftReplication::find_progress(const ReplicaID& replica_id) const {
+const RaftReplication::PeerProgress* RaftReplication::find_progress_(const ReplicaID& replica_id) const {
     auto it = peers_.find(replica_id);
     return it != peers_.end() ? &it->second : nullptr;
 }
@@ -45,7 +45,7 @@ void RaftReplication::broadcast_append_entries(Term current_term, RaftEffects& e
             progress.next_index = raft_log_.last_log_index() + 1;
         }
 
-        RaftMessageOr msg = build_append_entries_message(member.peer, progress.next_index, current_term);
+        RaftMessageOr msg = build_append_entries_message_(member.peer, progress.next_index, current_term);
         if (msg.has_value()) {
             effects.messages.push_back(std::move(*msg));
         }
@@ -134,22 +134,22 @@ void RaftReplication::clear_snapshot_inflight(const ReplicaID& replica_id, LogIn
 }
 
 LogIndex RaftReplication::next_index(const ReplicaID& replica_id) const {
-    const PeerProgress* progress = find_progress(replica_id);
+    const PeerProgress* progress = find_progress_(replica_id);
     return progress != nullptr ? progress->next_index : 0;
 }
 
 LogIndex RaftReplication::snapshot_watermark(const ReplicaID& replica_id) const {
-    const PeerProgress* progress = find_progress(replica_id);
+    const PeerProgress* progress = find_progress_(replica_id);
     return progress != nullptr ? progress->snapshot_watermark : 0;
 }
 
 LogIndex RaftReplication::inflight_snapshot_index(const ReplicaID& replica_id) const {
-    const PeerProgress* progress = find_progress(replica_id);
+    const PeerProgress* progress = find_progress_(replica_id);
     return progress != nullptr ? progress->inflight_snapshot_index : 0;
 }
 
 bool RaftReplication::match_index_at_least(const ReplicaID& replica_id, LogIndex log_index) const {
-    const PeerProgress* progress = find_progress(replica_id);
+    const PeerProgress* progress = find_progress_(replica_id);
     return (progress != nullptr ? progress->match_index : 0) >= log_index;
 }
 
@@ -157,7 +157,7 @@ void RaftReplication::set_next_index_for_test(const ReplicaID& replica_id, LogIn
     peers_[replica_id].next_index = index;
 }
 
-RaftMessageOr RaftReplication::build_append_entries_message(const PeerMember& member, LogIndex next_index,
+RaftMessageOr RaftReplication::build_append_entries_message_(const PeerMember& member, LogIndex next_index,
                                                             Term current_term) {
     LogIndex prev_log_index = next_index - 1;
 

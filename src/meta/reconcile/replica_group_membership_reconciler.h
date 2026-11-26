@@ -19,12 +19,12 @@ private:
 
     ReplicaGroupMembershipReconciler(MetaStore* store, NodeSelector* selector);
 
-    Status run();
-    Status reconcile_group(const ReplicaGroup& group);
-    Status add_members(const ReplicaGroup& group, int32_t count_to_add);
-    Status remove_members(const ReplicaGroup& group, int32_t count_to_remove);
-    Status remove_specific_members(const ReplicaGroup& group, const std::vector<ReplicaID>& victims);
-    Status cleanup_group(const ReplicaGroup& group);
+    Status run_();
+    Status reconcile_group_(const ReplicaGroup& group);
+    Status add_members_(const ReplicaGroup& group, int32_t count_to_add);
+    Status remove_members_(const ReplicaGroup& group, int32_t count_to_remove);
+    Status remove_specific_members_(const ReplicaGroup& group, const std::vector<ReplicaID>& victims);
+    Status cleanup_group_(const ReplicaGroup& group);
 
     MetaStore* store_{nullptr};
     NodeSelector* selector_{nullptr};

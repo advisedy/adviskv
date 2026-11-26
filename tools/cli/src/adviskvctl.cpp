@@ -212,33 +212,33 @@ public:
             return true;
         }
         if (command == "create_db" || command == "create-db") {
-            create_db(tokens);
+            create_db_(tokens);
         } else if (command == "drop_db" || command == "drop-db") {
-            drop_db(tokens);
+            drop_db_(tokens);
         } else if (command == "create_table" || command == "create-table") {
-            create_table(tokens);
+            create_table_(tokens);
         } else if (command == "alter_table" || command == "alter-table" || command == "alter_replica_count" ||
                    command == "alter-replica-count") {
-            alter_table(tokens);
+            alter_table_(tokens);
         } else if (command == "get_table" || command == "get-table" || command == "status") {
-            get_table(tokens);
+            get_table_(tokens);
         } else if (command == "wait_table" || command == "wait-table") {
-            wait_table(tokens);
+            wait_table_(tokens);
         } else if (command == "put") {
-            put(tokens);
+            put_(tokens);
         } else if (command == "get") {
-            get(tokens);
+            get_(tokens);
         } else if (command == "delete" || command == "del") {
-            del(tokens);
+            del_(tokens);
         } else if (command == "cas") {
-            cas(tokens);
+            cas_(tokens);
         } else if (command == "route") {
-            route(tokens);
+            route_(tokens);
         } else if (command == "routes" || command == "table_routes" || command == "table-routes" ||
                    command == "shards") {
-            routes(tokens);
+            routes_(tokens);
         } else if (command == "demo") {
-            demo(tokens);
+            demo_(tokens);
         } else {
             fmt::print("unknown command: {}\n", command);
             print_help();
@@ -247,21 +247,21 @@ public:
     }
 
 private:
-    adviskv::sdk::KVClient make_kv_client(const std::string& db, const std::string& table) const {
+    adviskv::sdk::KVClient make_kv_client_(const std::string& db, const std::string& table) const {
         adviskv::sdk::KVClientConf conf = config_.sdk;
         conf.db_name = db;
         conf.table_name = table;
         return adviskv::sdk::KVClient(conf);
     }
 
-    adviskv::sdk::MetaRouteClient make_route_client(const std::string& db, const std::string& table) const {
+    adviskv::sdk::MetaRouteClient make_route_client_(const std::string& db, const std::string& table) const {
         adviskv::sdk::KVClientConf conf = config_.sdk;
         conf.db_name = db;
         conf.table_name = table;
         return adviskv::sdk::MetaRouteClient(conf);
     }
 
-    void create_db(const std::vector<std::string>& tokens) const {
+    void create_db_(const std::vector<std::string>& tokens) const {
         if (tokens.size() != 3) {
             fmt::print("usage: create_db <db> <zone>\n");
             return;
@@ -275,7 +275,7 @@ private:
         }
     }
 
-    void drop_db(const std::vector<std::string>& tokens) const {
+    void drop_db_(const std::vector<std::string>& tokens) const {
         if (tokens.size() != 2) {
             fmt::print("usage: drop_db <db>\n");
             return;
@@ -289,7 +289,7 @@ private:
         }
     }
 
-    void create_table(const std::vector<std::string>& tokens) const {
+    void create_table_(const std::vector<std::string>& tokens) const {
         if (tokens.size() != 6 && tokens.size() != 7) {
             fmt::print(
                     "usage: create_table <db> <table> <shards> <replicas> "
@@ -317,7 +317,7 @@ private:
         }
     }
 
-    void alter_table(const std::vector<std::string>& tokens) const {
+    void alter_table_(const std::vector<std::string>& tokens) const {
         if (tokens.size() != 4) {
             fmt::print("usage: alter_table <db> <table> <replicas>\n");
             return;
@@ -336,7 +336,7 @@ private:
         }
     }
 
-    bool fetch_table(const std::string& db, const std::string& table, TableInfo* table_info) const {
+    bool fetch_table_(const std::string& db, const std::string& table, TableInfo* table_info) const {
         Status status = meta_client_.get_table(db, table, table_info);
         if (status.fail()) {
             print_status(status);
@@ -345,7 +345,7 @@ private:
         return true;
     }
 
-    void print_table(const TableInfo& table_info) const {
+    void print_table_(const TableInfo& table_info) const {
         fmt::print(
                 "OK db_id={} table_id={} shard_count={} replica_count={} "
                 "engine_type={} phase={} last_error_msg={}\n",
@@ -354,18 +354,18 @@ private:
                 table_info.last_error_msg);
     }
 
-    void get_table(const std::vector<std::string>& tokens) const {
+    void get_table_(const std::vector<std::string>& tokens) const {
         if (tokens.size() != 3) {
             fmt::print("usage: {} <db> <table>\n", tokens[0]);
             return;
         }
         TableInfo table_info;
-        if (fetch_table(tokens[1], tokens[2], &table_info)) {
-            print_table(table_info);
+        if (fetch_table_(tokens[1], tokens[2], &table_info)) {
+            print_table_(table_info);
         }
     }
 
-    void wait_table(const std::vector<std::string>& tokens) const {
+    void wait_table_(const std::vector<std::string>& tokens) const {
         if (tokens.size() != 3 && tokens.size() != 4) {
             fmt::print("usage: wait_table <db> <table> [timeout_ms]\n");
             return;
@@ -378,7 +378,7 @@ private:
         const auto deadline = std::chrono::steady_clock::now() + adviskv::Milliseconds(timeout_ms);
         TableInfo table_info;
         while (std::chrono::steady_clock::now() < deadline) {
-            if (!fetch_table(tokens[1], tokens[2], &table_info)) return;
+            if (!fetch_table_(tokens[1], tokens[2], &table_info)) return;
             if (table_info.phase == adviskv::meta::TablePhase::READY) {
                 fmt::print("OK phase=READY\n");
                 return;
@@ -386,24 +386,24 @@ private:
             std::this_thread::sleep_for(adviskv::Milliseconds(500));
         }
         fmt::print("ERR wait_table timeout\n");
-        print_table(table_info);
+        print_table_(table_info);
     }
 
-    void put(const std::vector<std::string>& tokens) const {
+    void put_(const std::vector<std::string>& tokens) const {
         if (tokens.size() != 5) {
             fmt::print("usage: put <db> <table> <key> <value>\n");
             return;
         }
-        auto client = make_kv_client(tokens[1], tokens[2]);
+        auto client = make_kv_client_(tokens[1], tokens[2]);
         print_status(client.put(tokens[3], tokens[4]));
     }
 
-    void get(const std::vector<std::string>& tokens) const {
+    void get_(const std::vector<std::string>& tokens) const {
         if (tokens.size() != 4) {
             fmt::print("usage: get <db> <table> <key>\n");
             return;
         }
-        auto client = make_kv_client(tokens[1], tokens[2]);
+        auto client = make_kv_client_(tokens[1], tokens[2]);
         std::string value;
         Status status = client.get(tokens[3], &value);
         if (status.ok()) {
@@ -413,31 +413,31 @@ private:
         }
     }
 
-    void del(const std::vector<std::string>& tokens) const {
+    void del_(const std::vector<std::string>& tokens) const {
         if (tokens.size() != 4) {
             fmt::print("usage: delete <db> <table> <key>\n");
             return;
         }
-        auto client = make_kv_client(tokens[1], tokens[2]);
+        auto client = make_kv_client_(tokens[1], tokens[2]);
         print_status(client.del(tokens[3]));
     }
 
-    void cas(const std::vector<std::string>& tokens) const {
+    void cas_(const std::vector<std::string>& tokens) const {
         if (tokens.size() != 6) {
             fmt::print("usage: cas <db> <table> <key> <expected> <new>\n");
             return;
         }
-        auto client = make_kv_client(tokens[1], tokens[2]);
+        auto client = make_kv_client_(tokens[1], tokens[2]);
         print_status(client.cas(tokens[3], tokens[4], tokens[5]));
     }
 
-    void route(const std::vector<std::string>& tokens) const {
+    void route_(const std::vector<std::string>& tokens) const {
         if (tokens.size() != 4) {
             fmt::print("usage: route <db> <table> <key>\n");
             return;
         }
         adviskv::ShardRoute route_info;
-        auto route_client = make_route_client(tokens[1], tokens[2]);
+        auto route_client = make_route_client_(tokens[1], tokens[2]);
         adviskv::sdk::TableRouteInfo table_routes;
         Status status = route_client.get_table_routes(&table_routes, adviskv::Milliseconds::zero(), true);
         if (status.fail()) {
@@ -454,17 +454,17 @@ private:
         fmt::print("  table: {}.{}\n", tokens[1], tokens[2]);
         fmt::print("  key:   {}\n", tokens[3]);
         fmt::print("  bucket: {}\n", adviskv::hash_bucket_for_key(tokens[3]));
-        print_route(route_info, "  ");
+        print_route_(route_info, "  ");
     }
 
-    void routes(const std::vector<std::string>& tokens) const {
+    void routes_(const std::vector<std::string>& tokens) const {
         if (tokens.size() != 3) {
             fmt::print("usage: shards <db> <table> (alias: routes)\n");
             return;
         }
 
         adviskv::sdk::TableRouteInfo table_routes;
-        auto route_client = make_route_client(tokens[1], tokens[2]);
+        auto route_client = make_route_client_(tokens[1], tokens[2]);
         Status status = route_client.get_table_routes(&table_routes, adviskv::Milliseconds::zero(), true);
         if (status.fail()) {
             print_status(status);
@@ -477,11 +477,11 @@ private:
         fmt::print("  sharding: fixed hash buckets [0, 65536) (not lexical key order)\n");
 
         for (const auto& route_info : table_routes.routes) {
-            print_route(route_info, "  ");
+            print_route_(route_info, "  ");
         }
     }
 
-    void print_route(const adviskv::ShardRoute& route_info, const std::string& indent) const {
+    void print_route_(const adviskv::ShardRoute& route_info, const std::string& indent) const {
         fmt::print("{}shard: table_id={} shard_index={}\n", indent, route_info.shard_id.table_id,
                    route_info.shard_id.shard_index);
         fmt::print("{}hash_range: [{}, {})\n", indent, route_info.hash_range.start, route_info.hash_range.end);
@@ -493,7 +493,7 @@ private:
         }
     }
 
-    static bool valid_demo_token(const std::string& token) {
+    static bool valid_demo_token_(const std::string& token) {
         for (char ch : token) {
             if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' ||
                 ch == '_') {
@@ -504,20 +504,20 @@ private:
         return !token.empty();
     }
 
-    void demo(const std::vector<std::string>& tokens) const {
+    void demo_(const std::vector<std::string>& tokens) const {
         if (tokens.size() < 2 || tokens.size() > 3) {
             fmt::print("usage: demo <status|start|stop|kill|restart> [service]\n");
             return;
         }
         const std::string& action = tokens[1];
-        if (!valid_demo_token(action)) {
+        if (!valid_demo_token_(action)) {
             fmt::print("invalid demo action\n");
             return;
         }
         std::string command = "cd " + adviskv::project_root_dir().string() +
                               " && python3 scripts/internal/local_cluster.py " + action;
         if (tokens.size() == 3) {
-            if (!valid_demo_token(tokens[2])) {
+            if (!valid_demo_token_(tokens[2])) {
                 fmt::print("invalid service name\n");
                 return;
             }

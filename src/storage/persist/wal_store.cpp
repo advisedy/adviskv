@@ -59,18 +59,18 @@ Status WalStore::append_batch(const std::vector<LogEntry>& entries) {
 
 Status WalStore::read_batch(std::vector<LogEntry>& entries) const {
     std::unique_lock lock{mutex_};
-    return read_wal_batch_unlocked(entries);
+    return read_wal_batch_unlocked_(entries);
 }
 
 Status WalStore::rewrite(const std::vector<LogEntry>& entries) {
     ADVISKV_METRICS_TIMER("storage_persist_rewrite_wal");
     std::unique_lock lock{mutex_};
-    return rewrite_wal_unlocked(entries);
+    return rewrite_wal_unlocked_(entries);
 }
 
-Status WalStore::read_wal_batch_unlocked(std::vector<LogEntry>& entries) const {
+Status WalStore::read_wal_batch_unlocked_(std::vector<LogEntry>& entries) const {
     WalReadResult result;
-    RETURN_IF_INVALID_STATUS(read_wal_from_disk(wal_path_, result))
+    RETURN_IF_INVALID_STATUS(read_wal_from_disk_(wal_path_, result))
     entries = std::move(result.entries);
     if (result.error) {
         return Status::ERROR(result.error_msg);
@@ -78,7 +78,7 @@ Status WalStore::read_wal_batch_unlocked(std::vector<LogEntry>& entries) const {
     return Status::OK();
 }
 
-Status WalStore::rewrite_wal_unlocked(const std::vector<LogEntry>& entries) {
+Status WalStore::rewrite_wal_unlocked_(const std::vector<LogEntry>& entries) {
     const std::string tmp_path = atomic_replace_temp_path(wal_path_).string();
     File tmp_file;
     RETURN_IF_INVALID_STATUS(File::open_for_write(tmp_path, tmp_file))
@@ -119,7 +119,7 @@ Status WalStore::recover(LogIndex snapshot_index, RecoverResult& result) {
     result = {};
 
     WalReadResult wal_read_result;
-    RETURN_IF_INVALID_STATUS(read_wal_from_disk(wal_path_, wal_read_result))
+    RETURN_IF_INVALID_STATUS(read_wal_from_disk_(wal_path_, wal_read_result))
 
     // 去掉快照覆盖的前缀：快照落盘之后、WAL 截断落盘之前可能崩溃，那磁盘上
     // 的 WAL 就还留着已经被快照覆盖的那一段。
@@ -135,7 +135,7 @@ Status WalStore::recover(LogIndex snapshot_index, RecoverResult& result) {
                 "wal gap after snapshot during recover, snapshot_index={}, "
                 "first_wal_index={}",
                 snapshot_index, wal_read_result.entries.front().index);
-        RETURN_IF_INVALID_STATUS(rewrite_wal_unlocked(result.entries))
+        RETURN_IF_INVALID_STATUS(rewrite_wal_unlocked_(result.entries))
         return Status::OK();
     }
 
@@ -144,16 +144,16 @@ Status WalStore::recover(LogIndex snapshot_index, RecoverResult& result) {
     if (wal_read_result.error) {
         result.need_recover = true;
         LOG_WARN("wal corrupted during recover, reason={}", wal_read_result.error_msg);
-        RETURN_IF_INVALID_STATUS(rewrite_wal_unlocked(result.entries))
+        RETURN_IF_INVALID_STATUS(rewrite_wal_unlocked_(result.entries))
         return Status::OK();
     }
 
     // 即使 WAL 本身完整，也可能在 snapshot 发布后、WAL 重写前崩溃，这里把保留的日志重写回磁盘。
-    RETURN_IF_INVALID_STATUS(rewrite_wal_unlocked(result.entries))
+    RETURN_IF_INVALID_STATUS(rewrite_wal_unlocked_(result.entries))
     return Status::OK();
 }
 
-Status WalStore::read_wal_from_disk(const std::string& path, WalReadResult& result) const {
+Status WalStore::read_wal_from_disk_(const std::string& path, WalReadResult& result) const {
     File file;
     bool exists = false;
     RETURN_IF_INVALID_STATUS(File::open_for_read(path, file, exists))

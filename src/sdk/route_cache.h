@@ -29,8 +29,8 @@ private:
     struct TableRouteSnapshot;
     class RefreshTask;
 
-    Status lookup_cached_route(const Key& key, ShardRoute* route) const;
-    Status publish_table_routes(TableRouteInfo table_routes);
+    Status lookup_cached_route_(const Key& key, ShardRoute* route) const;
+    Status publish_table_routes_(TableRouteInfo table_routes);
 
     KVClientConf conf_;
     const MetaRouteClient* route_client_{nullptr};

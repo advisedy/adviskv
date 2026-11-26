@@ -56,17 +56,17 @@ Status RaftCore::validate_proposal(const ProposeParam& param) const {
 }
 
 std::pair<Status, LogIndex> RaftCore::propose(const ProposeParam& param, RaftEffects& effects) {
-    Status leader_status = ensure_writable_leader();
+    Status leader_status = ensure_writable_leader_();
     if (leader_status.fail()) return {leader_status, -1};
 
     Status validate_status = validate_proposal(param);
     if (validate_status.fail()) return {validate_status, -1};
 
     LogIndex new_commit_idx = append_new_entry(param, effects);
-    broadcast_append_entries(effects);
+    broadcast_append_entries_(effects);
 
     if (election_.is_leader() and membership_.has_quorum(1)) {
-        try_update_commit_index(effects);
+        try_update_commit_index_(effects);
     }
 
     return {Status::OK(), new_commit_idx};
@@ -81,7 +81,7 @@ std::vector<std::pair<Status, LogIndex>> RaftCore::propose_batch(const std::vect
 
     results.reserve(params.size());
 
-    if (Status leader_status = ensure_writable_leader(); leader_status.fail()) {
+    if (Status leader_status = ensure_writable_leader_(); leader_status.fail()) {
         for (size_t i = 0; i < params.size(); i++) {
             results.emplace_back(leader_status, -1);
         }
@@ -102,9 +102,9 @@ std::vector<std::pair<Status, LogIndex>> RaftCore::propose_batch(const std::vect
     }
 
     if (append_flag) {
-        broadcast_append_entries(effects);
+        broadcast_append_entries_(effects);
         if (election_.is_leader() and membership_.has_quorum(1)) {
-            try_update_commit_index(effects);
+            try_update_commit_index_(effects);
         }
     }
     return results;
@@ -115,8 +115,8 @@ std::vector<std::pair<Status, LogIndex>> RaftCore::propose_batch(const std::vect
 都发送给他们。 具体是会放到pending_message队列里面。
 所以每一次广播之后，我们的pending_message就会更新。
 */
-void RaftCore::broadcast_append_entries(RaftEffects& effects) {
-    if (ensure_ready().fail()) return;
+void RaftCore::broadcast_append_entries_(RaftEffects& effects) {
+    if (ensure_ready_().fail()) return;
     if (!election_.is_leader()) return;
 
     replication_.broadcast_append_entries(election_.current_term(), effects);
@@ -155,12 +155,12 @@ void RaftCore::handle_append_entries(const AppendEntriesParam& param, AppendEntr
         // 这里的判断条件是，只要role不是FOLLOWER，就会become，但是如果term和param的term是相等的
         // 然后prev_log_index不一样呢？ 这个时候不需要比较一下index吗？
         // 这里并不需要，毕竟append 不需要去干关于选举方面的事情，
-        become_follower(param.term, effects);
+        become_follower_(param.term, effects);
     }
 
     result.term = election_.current_term();
     election_tick_trigger_.clear();
-    mark_recent_leader_active();
+    mark_recent_leader_active_();
     LOG_DEBUG(
             "[RaftCore Append] handle_append_entries: clear election_tick_trigger, "
             "cur_cnt:{}, limit_cnt:{}",
@@ -226,7 +226,7 @@ void RaftCore::handle_append_entries(const AppendEntriesParam& param, AppendEntr
         ADVISKV_METRICS_TIMER("storage_raft_handle_append_entries_commit");
         raft_apply_.advance_commit_index_from_leader(param.leader_commit);
     }
-    finish_recovering();
+    finish_recovering_();
 
     result.success = true;
     result.term = election_.current_term();
@@ -235,11 +235,11 @@ void RaftCore::handle_append_entries(const AppendEntriesParam& param, AppendEntr
 
 Status RaftCore::handle_append_response(const ReplicaID& from, const AppendEntriesParam& sent_param,
                                         const AppendEntriesResult& result, RaftEffects& effects) {
-    RETURN_IF_INVALID_STATUS(ensure_ready())
+    RETURN_IF_INVALID_STATUS(ensure_ready_())
 
     if (result.term > election_.current_term()) {
         ADVISKV_METRICS_COUNTER("storage_raft_handle_append_response_higher_term");
-        become_follower(result.term, effects);
+        become_follower_(result.term, effects);
         return Status::NOT_LEADER("higher term");
     }
 
@@ -280,8 +280,8 @@ Status RaftCore::handle_append_response(const ReplicaID& from, const AppendEntri
                 "success.",
                 self_id_.to_string(), from.to_string());
         replication_.handle_append_ok(from, sent_param.prev_log_index, sent_param.entries.size());
-        try_update_commit_index(effects);
-        maybe_promote_ready_learner(effects);
+        try_update_commit_index_(effects);
+        maybe_promote_ready_learner_(effects);
     } else {
         ADVISKV_METRICS_COUNTER("storage_raft_handle_append_response_reject");
         // prev_log 对不上
@@ -309,7 +309,7 @@ Status RaftCore::handle_append_response(const ReplicaID& from, const AppendEntri
 }
 
 void RaftCore::handle_append_send_failed(const ReplicaID& from, const AppendEntriesParam& param, const Status& status) {
-    if (ensure_ready().fail()) return;
+    if (ensure_ready_().fail()) return;
     if (!election_.is_leader()) return;
     UNUSED(param);
 
@@ -322,8 +322,8 @@ void RaftCore::handle_append_send_failed(const ReplicaID& from, const AppendEntr
 
 // raftnode 作为leader，需要更新自己的commit_idx
 // 当收到了follower们关于日志复制的回应时，就调用一下这个函数，去更新自己的commit_idx
-void RaftCore::try_update_commit_index(RaftEffects& effects) {
-    if (ensure_ready().fail()) return;
+void RaftCore::try_update_commit_index_(RaftEffects& effects) {
+    if (ensure_ready_().fail()) return;
 
     RaftReplication::CommitAdvanceResult result = replication_.try_advance_commit_index(election_.current_term());
     if (result.advanced) {
@@ -338,7 +338,7 @@ void RaftCore::try_update_commit_index(RaftEffects& effects) {
         if (committed_remove_member) {
             // 这里这样可以保证 quorum
             // 的及时更新，如果是删除follower的话到还好，但是如果是删除leader的话就得有这个，不然quorum没有及时更新，影响正确性，最直观的例子比如是2个节点的情况
-            broadcast_append_entries(effects);
+            broadcast_append_entries_(effects);
         }
         ADVISKV_METRICS_COUNTER("storage_raft_commit_index_advance");
         ADVISKV_METRICS_COUNTER("storage_raft_committed_entry",
@@ -346,7 +346,7 @@ void RaftCore::try_update_commit_index(RaftEffects& effects) {
     }
 }
 
-const LogEntry* RaftCore::first_unapplied_config_entry() const {
+const LogEntry* RaftCore::first_unapplied_config_entry_() const {
     for (LogIndex index = raft_apply_.last_applied() + 1; index <= raft_log_.last_log_index(); ++index) {
         const LogEntry* entry = raft_log_.entry_at(index);
         if (entry != nullptr && is_config_change_op(entry->op_type)) {
@@ -356,14 +356,14 @@ const LogEntry* RaftCore::first_unapplied_config_entry() const {
     return nullptr;
 }
 
-bool RaftCore::has_unapplied_config_entry() const { return first_unapplied_config_entry() != nullptr; }
+bool RaftCore::has_unapplied_config_entry_() const { return first_unapplied_config_entry_() != nullptr; }
 
 Status RaftCore::ensure_add_learner(const PeerMember& member, RaftEffects& effects) {
-    RETURN_IF_INVALID_STATUS(ensure_writable_leader())
+    RETURN_IF_INVALID_STATUS(ensure_writable_leader_())
     if (membership_.contains(member.replica_id)) {
         return Status::OK();
     }
-    const LogEntry* pending_entry = first_unapplied_config_entry();
+    const LogEntry* pending_entry = first_unapplied_config_entry_();
     if (pending_entry != nullptr) {
         if (pending_entry->config_member == member && pending_entry->op_type == WriteOpType::ADD_LEARNER) {
             return Status::OK();
@@ -375,11 +375,11 @@ Status RaftCore::ensure_add_learner(const PeerMember& member, RaftEffects& effec
 }
 
 Status RaftCore::ensure_remove_member(const ReplicaID& replica_id, RaftEffects& effects) {
-    RETURN_IF_INVALID_STATUS(ensure_writable_leader())
+    RETURN_IF_INVALID_STATUS(ensure_writable_leader_())
     if (!membership_.contains(replica_id)) {
         return Status::OK();
     }
-    const LogEntry* pending_entry = first_unapplied_config_entry();
+    const LogEntry* pending_entry = first_unapplied_config_entry_();
     if (pending_entry != nullptr) {
         if (pending_entry->config_replica_id == replica_id && pending_entry->op_type == WriteOpType::REMOVE_MEMBER) {
             return Status::OK();
@@ -391,9 +391,9 @@ Status RaftCore::ensure_remove_member(const ReplicaID& replica_id, RaftEffects& 
 
 // 当接收到了follower的消息时触发
 // 如果一个learner追上了最新的last_log_index的话，就可以升级成voter
-void RaftCore::maybe_promote_ready_learner(RaftEffects& effects) {
-    if (ensure_writable_leader().fail()) return;
-    if (has_unapplied_config_entry()) return;
+void RaftCore::maybe_promote_ready_learner_(RaftEffects& effects) {
+    if (ensure_writable_leader_().fail()) return;
+    if (has_unapplied_config_entry_()) return;
 
     LogIndex target_index = raft_log_.last_log_index();
     for (const PeerMember& learner : membership_.learners()) {

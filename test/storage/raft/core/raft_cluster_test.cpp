@@ -97,7 +97,7 @@ class RaftCluster {
         for (int i = 0; i < static_cast<int>(cores_.size()); i++) {
             tick_node(i);
         }
-        route_all_messages();
+        route_all_messages_();
     }
 
     // 只推进本地 timer，不自动路由消息；用于需要精确控制投递顺序的协议测试。
@@ -304,7 +304,7 @@ class RaftCluster {
             }
             if (!should_route(msg, target_idx)) continue;
 
-            route_message(source_idx, target_idx, msg);
+            route_message_(source_idx, target_idx, msg);
             if (std::find(routed_targets.begin(), routed_targets.end(),
                           target_idx) == routed_targets.end()) {
                 routed_targets.push_back(target_idx);
@@ -360,7 +360,7 @@ class RaftCluster {
     }
 
    private:
-    void route_message(int source_idx, int target_idx, RaftMessage& msg) {
+    void route_message_(int source_idx, int target_idx, RaftMessage& msg) {
         switch (msg.type) {
             case RaftMessageType::REQUEST_VOTE: {
                 RequestVoteResult result;
@@ -459,7 +459,7 @@ class RaftCluster {
         }
     }
 
-    void route_all_messages() {
+    void route_all_messages_() {
         for (int i = 0; i < static_cast<int>(cores_.size()); i++) {
             if (!active_[i] || isolated_[i]) continue;
 
@@ -471,7 +471,7 @@ class RaftCluster {
                 if (target < 0 || !active_[target] || isolated_[target])
                     continue;
 
-                route_message(i, target, msg);
+                route_message_(i, target, msg);
             }
         }
     }
@@ -498,22 +498,22 @@ class RaftClusterTest : public ::testing::Test {
     void TearDown() override { cluster_.cleanup_temp_dirs(); }
 
     // 创建一个节点个数是n的raft group集群，并且此时只有一个leader
-    void create_and_stabilize(int num_nodes) {
+    void create_and_stabilize_(int num_nodes) {
         int tid = next_table_id_++;
         cluster_.create(num_nodes, tid);
         ASSERT_TRUE(cluster_.tick_until_stable());
     }
 
-    void create_and_set_0_leader(int num_nodes) {
+    void create_and_set_0_leader_(int num_nodes) {
         int tid = next_table_id_++;
         cluster_.create(num_nodes, tid);
-        tick_election(0);
+        tick_election_(0);
         ASSERT_TRUE(cluster_.tick_until_stable());
     }
 
-    void assert_single_leader() { ASSERT_EQ(cluster_.leader_count(), 1); }
+    void assert_single_leader_() { ASSERT_EQ(cluster_.leader_count(), 1); }
 
-    bool tick_until_all_committed(LogIndex target, int max_rounds = 100) {
+    bool tick_until_all_committed_(LogIndex target, int max_rounds = 100) {
         for (int r = 0; r < max_rounds; r++) {
             cluster_.tick_all();
             if (cluster_.all_committed_at_least(target)) return true;
@@ -521,7 +521,7 @@ class RaftClusterTest : public ::testing::Test {
         return false;
     }
 
-    void only_send_to_one(int node_count, int leader_idx, int node_idx,
+    void only_send_to_one_(int node_count, int leader_idx, int node_idx,
                           WriteOpType op_type, Key key, Value value) {
         RaftCore* leader = cluster_.core_ptr(leader_idx);
         RaftCore* to = cluster_.core_ptr(node_idx);
@@ -538,7 +538,7 @@ class RaftClusterTest : public ::testing::Test {
         }
     }
 
-    void tick_election(int node_idx) {
+    void tick_election_(int node_idx) {
         RaftEffects effects;
         RaftCoreTestPeer::become_candidate(*cluster_.core_ptr(node_idx), effects);
         Status status =
@@ -546,25 +546,25 @@ class RaftClusterTest : public ::testing::Test {
         ASSERT_TRUE(status.ok()) << status.to_string();
     }
 
-    void tick_heartbeat(int node_idx) {
+    void tick_heartbeat_(int node_idx) {
         RaftCoreTestPeer::reset_heartbeat_tick(*cluster_.core_ptr(node_idx), 0);
         cluster_.tick_node(node_idx);
         RaftCoreTestPeer::reset_heartbeat_tick(*cluster_.core_ptr(node_idx), 3);
     }
 
-    void set_heartbeat_tick(int node_idx, int val) {
+    void set_heartbeat_tick_(int node_idx, int val) {
         RaftCoreTestPeer::reset_heartbeat_tick(*cluster_.core_ptr(node_idx), val);
     }
 
-    void drop_all_messages() {
+    void drop_all_messages_() {
         for (int i = 0; i < cluster_.size(); i++) {
             cluster_.drop_messages_from(i);
         }
     }
 
     // 断言， 给这些节点投票后会成为leader
-    void elect_with_votes(int candidate_idx, const std::vector<int>& voters) {
-        tick_election(candidate_idx);
+    void elect_with_votes_(int candidate_idx, const std::vector<int>& voters) {
+        tick_election_(candidate_idx);
         ASSERT_EQ(cluster_.route_messages_from_to(
                       candidate_idx, RaftMessageType::REQUEST_VOTE, voters),
                   static_cast<int>(voters.size()));
@@ -572,9 +572,9 @@ class RaftClusterTest : public ::testing::Test {
     }
 
     // 断言， 给这些节点发起投票，但是不会当选leader
-    void assert_not_elected_after_votes(int candidate_idx,
+    void assert_not_elected_after_votes_(int candidate_idx,
                                         const std::vector<int>& voters) {
-        tick_election(candidate_idx);
+        tick_election_(candidate_idx);
         ASSERT_EQ(cluster_.route_messages_from_to(
                       candidate_idx, RaftMessageType::REQUEST_VOTE, voters),
                   static_cast<int>(voters.size()));
@@ -582,7 +582,7 @@ class RaftClusterTest : public ::testing::Test {
     }
 
     // 返回值是实际发送的节点的数量
-    int replicate_once(int leader_idx, const std::vector<int>& followers) {
+    int replicate_once_(int leader_idx, const std::vector<int>& followers) {
         if (followers.empty()) {
             return cluster_.drop_messages_from(leader_idx);
         }
@@ -591,7 +591,7 @@ class RaftClusterTest : public ::testing::Test {
     }
 
     // 进行写操作， 并且只把日志复制给followers
-    LogIndex propose_and_replicate_once(int leader_idx,
+    LogIndex propose_and_replicate_once_(int leader_idx,
                                         const std::vector<int>& followers,
                                         WriteOpType op_type, Key key,
                                         Value value) {
@@ -601,7 +601,7 @@ class RaftClusterTest : public ::testing::Test {
             return idx;
         }
 
-        int routed_or_dropped = replicate_once(leader_idx, followers);
+        int routed_or_dropped = replicate_once_(leader_idx, followers);
         if (followers.empty()) {
             EXPECT_GT(routed_or_dropped, 0);
         } else {
@@ -610,20 +610,20 @@ class RaftClusterTest : public ::testing::Test {
         return idx;
     }
 
-    void replicate_until_committed(int leader_idx, LogIndex target_idx,
+    void replicate_until_committed_(int leader_idx, LogIndex target_idx,
                                    const std::vector<int>& followers,
                                    int max_rounds = 50) {
         for (int i = 0;
              i < max_rounds &&
              cluster_.core_ptr(leader_idx)->commit_index() < target_idx;
              i++) {
-            replicate_once(leader_idx, followers);
-            tick_heartbeat(leader_idx);
+            replicate_once_(leader_idx, followers);
+            tick_heartbeat_(leader_idx);
         }
         ASSERT_GE(cluster_.core_ptr(leader_idx)->commit_index(), target_idx);
     }
 
-    void assert_committed_at_least(const std::vector<int>& node_indices,
+    void assert_committed_at_least_(const std::vector<int>& node_indices,
                                    LogIndex target_idx) {
         for (int idx : node_indices) {
             ASSERT_GE(cluster_.core_ptr(idx)->commit_index(), target_idx)
@@ -631,38 +631,38 @@ class RaftClusterTest : public ::testing::Test {
         }
     }
 
-    std::vector<LogEntry> get_node_entries(int idx) {
+    std::vector<LogEntry> get_node_entries_(int idx) {
         RaftCore* node = cluster_.core_ptr(idx);
         if (!node) return {};
         return RaftCoreTestPeer::log_entries(*node);
     }
 
-    std::pair<LogIndex, Term> get_node_snapshot(int idx) {
+    std::pair<LogIndex, Term> get_node_snapshot_(int idx) {
         RaftCore* node = cluster_.core_ptr(idx);
         if (!node) return {};
         return RaftCoreTestPeer::snapshot(*node);
     }
 
-    void set_node_next_index(int node_idx, const ReplicaID& target,
+    void set_node_next_index_(int node_idx, const ReplicaID& target,
                              LogIndex val) {
         RaftCore* node = cluster_.core_ptr(node_idx);
         if (!node) return;
         RaftCoreTestPeer::set_next_index(*node, target, val);
     }
 
-    LogIndex get_node_next_index(int node_idx, const ReplicaID& target) {
+    LogIndex get_node_next_index_(int node_idx, const ReplicaID& target) {
         RaftCore* node = cluster_.core_ptr(node_idx);
         if (!node) return 0;
         return node->next_index_for_test(target);
     }
 
-    LogIndex get_snapshot_watermark(int node_idx, const ReplicaID& target) {
+    LogIndex get_snapshot_watermark_(int node_idx, const ReplicaID& target) {
         RaftCore* node = cluster_.core_ptr(node_idx);
         if (!node) return 0;
         return RaftCoreTestPeer::snapshot_watermark(*node, target);
     }
 
-    LogIndex get_inflight_snapshot_index(int node_idx,
+    LogIndex get_inflight_snapshot_index_(int node_idx,
                                          const ReplicaID& target) {
         RaftCore* node = cluster_.core_ptr(node_idx);
         if (!node) return 0;
@@ -686,8 +686,8 @@ class RaftClusterTest : public ::testing::Test {
 // 测试基本情况，num个节点的group，最终会稳定下来
 TEST_F(RaftClusterTest, SingleLeaderElection_3Nodes) {
     for (int num = 3; num <= 10; num++) {
-        create_and_stabilize(num);
-        assert_single_leader();
+        create_and_stabilize_(num);
+        assert_single_leader_();
 
         int leader = cluster_.leader_idx();
         ASSERT_GE(leader, 0);
@@ -700,7 +700,7 @@ TEST_F(RaftClusterTest, SingleLeaderElection_3Nodes) {
 
     // leader崩了， 测试是否可行，并且写入
     for (int round = 3; round < 10; round++) {
-        create_and_stabilize(round);
+        create_and_stabilize_(round);
 
         int lidx = cluster_.leader_idx();
         ASSERT_GE(lidx, 0) << "Round " << round << ": no leader found";
@@ -708,7 +708,7 @@ TEST_F(RaftClusterTest, SingleLeaderElection_3Nodes) {
         cluster_.isolate(lidx);
 
         ASSERT_TRUE(cluster_.tick_until_stable());
-        assert_single_leader();
+        assert_single_leader_();
 
         int new_leader_idx = cluster_.leader_idx();
         auto* nl = cluster_.core_ptr(new_leader_idx);
@@ -717,15 +717,15 @@ TEST_F(RaftClusterTest, SingleLeaderElection_3Nodes) {
                                               "round_" + std::to_string(round),
                                               "val_" + std::to_string(round));
         ASSERT_TRUE(status.ok());
-        ASSERT_TRUE(tick_until_all_committed(idx));
+        ASSERT_TRUE(tick_until_all_committed_(idx));
     }
 }
 // 正常 3 节点下，日志都一致，follower发起pre-vote后无法拿到quorum，保持PRE_CANDIDATE
 TEST_F(RaftClusterTest, HealthyLeaderNotDisplacedByEqualLogPreVote) {
-    create_and_set_0_leader(3);
+    create_and_set_0_leader_(3);
     ASSERT_EQ(cluster_.leader_idx(), 0);
 
-    tick_heartbeat(0);
+    tick_heartbeat_(0);
     EXPECT_EQ(cluster_.route_messages_from_to(0, RaftMessageType::APPEND_ENTRIES, {1, 2}), 2);
 
     const Term leader_term = cluster_.core_ptr(0)->current_term();
@@ -743,8 +743,8 @@ TEST_F(RaftClusterTest, HealthyLeaderNotDisplacedByEqualLogPreVote) {
 // 旧 Leader 被隔离后，多数派选出新 Leader；旧 Leader 恢复时应该因为收到
 // 更高 term 的消息退回 follower，不能再触发一次无意义的切主。
 TEST_F(RaftClusterTest, OldLeaderReturnsAfterMajorityFailoverWithoutSecondElection) {
-    create_and_set_0_leader(3);
-    ASSERT_TRUE(tick_until_all_committed(1));
+    create_and_set_0_leader_(3);
+    ASSERT_TRUE(tick_until_all_committed_(1));
     ASSERT_EQ(cluster_.leader_idx(), 0);
 
     constexpr int old_leader_idx = 0;
@@ -762,7 +762,7 @@ TEST_F(RaftClusterTest, OldLeaderReturnsAfterMajorityFailoverWithoutSecondElecti
     auto [status, committed_idx] = cluster_.propose(
         new_leader_idx, WriteOpType::PUT, "majority-key", "majority-value");
     ASSERT_TRUE(status.ok()) << status.to_string();
-    ASSERT_TRUE(tick_until_all_committed(committed_idx));
+    ASSERT_TRUE(tick_until_all_committed_(committed_idx));
 
     // 旧 Leader 在网络分区期间仍可能保持 LEADER 身份，但不能自行抬高 term。
     for (int i = 0; i < 100; ++i) {
@@ -791,8 +791,8 @@ TEST_F(RaftClusterTest, OldLeaderReturnsAfterMajorityFailoverWithoutSecondElecti
 // PRE_VOTE，不能把 current_term 抬高；恢复后这些请求不会把多数派 Leader
 // 打回 follower，也不会制造第二次选举。
 TEST_F(RaftClusterTest, PartitionedFollowerPreVoteDoesNotDisturbMajorityLeader) {
-    create_and_set_0_leader(3);
-    ASSERT_TRUE(tick_until_all_committed(1));
+    create_and_set_0_leader_(3);
+    ASSERT_TRUE(tick_until_all_committed_(1));
     ASSERT_EQ(cluster_.leader_idx(), 0);
 
     constexpr int leader_idx = 0;
@@ -823,7 +823,7 @@ TEST_F(RaftClusterTest, PartitionedFollowerPreVoteDoesNotDisturbMajorityLeader) 
 
 // 检测进行了写操作之后，正常情况下大家都是可以commit的
 TEST_F(RaftClusterTest, BasicLogReplication_3Nodes) {
-    create_and_stabilize(3);
+    create_and_stabilize_(3);
     int leader_idx = cluster_.leader_idx();
     auto* leader = cluster_.leader_ptr();
     ASSERT_NE(leader, nullptr);
@@ -833,7 +833,7 @@ TEST_F(RaftClusterTest, BasicLogReplication_3Nodes) {
         ASSERT_TRUE(status.ok());
         ASSERT_GT(new_idx, 0);
 
-        ASSERT_TRUE(tick_until_all_committed(new_idx));
+        ASSERT_TRUE(tick_until_all_committed_(new_idx));
     }
     {  // 进行多次
         LogIndex last_idx{0};
@@ -845,13 +845,13 @@ TEST_F(RaftClusterTest, BasicLogReplication_3Nodes) {
             ASSERT_TRUE(status.ok());
             last_idx = std::max(last_idx, new_idx);
         }
-        ASSERT_TRUE(tick_until_all_committed(last_idx, 2000));
+        ASSERT_TRUE(tick_until_all_committed_(last_idx, 2000));
     }
 }
 
 // 验证成员变更闭环：新节点先以 NON_MEMBER 创建，leader 加为 LEARNER，追齐日志后自动提升为 VOTER。
 TEST_F(RaftClusterTest, AddLearnerCatchesUpAndPromotesToVoter) {
-    create_and_stabilize(3);
+    create_and_stabilize_(3);
     int leader_idx = cluster_.leader_idx();
     ASSERT_GE(leader_idx, 0);
 
@@ -891,7 +891,7 @@ TEST_F(RaftClusterTest, AddLearnerCatchesUpAndPromotesToVoter) {
 
 // 当同一个 ADD_LEARNER 已经进入日志但还没 apply 时，重复提交应直接返回 OK。
 TEST_F(RaftClusterTest, PendingSameAddLearnerReturnsOk) {
-    create_and_stabilize(3);
+    create_and_stabilize_(3);
     int leader_idx = cluster_.leader_idx();
     ASSERT_GE(leader_idx, 0);
 
@@ -913,7 +913,7 @@ TEST_F(RaftClusterTest, PendingSameAddLearnerReturnsOk) {
 
 // 验证缩容成员变更：REMOVE_MEMBER 提交并 apply 后，被移除节点本地变为 NON_MEMBER。
 TEST_F(RaftClusterTest, RemoveMemberTurnsTargetIntoNonMember) {
-    create_and_stabilize(3);
+    create_and_stabilize_(3);
     int leader_idx = cluster_.leader_idx();
     ASSERT_GE(leader_idx, 0);
 
@@ -942,7 +942,7 @@ TEST_F(RaftClusterTest, RemoveMemberTurnsTargetIntoNonMember) {
 
 // 当同一个 REMOVE_MEMBER 已经进入日志但还没 apply 时，重复提交应直接返回 OK。
 TEST_F(RaftClusterTest, PendingSameRemoveMemberReturnsOk) {
-    create_and_stabilize(3);
+    create_and_stabilize_(3);
     int leader_idx = cluster_.leader_idx();
     ASSERT_GE(leader_idx, 0);
 
@@ -962,7 +962,7 @@ TEST_F(RaftClusterTest, PendingSameRemoveMemberReturnsOk) {
 
 // 当已有别的 config change 在处理中时，新的不同成员变更应返回 RETRY_ERROR。
 TEST_F(RaftClusterTest, DifferentConfigChangeReturnsRetryErrorWhenAnotherIsPending) {
-    create_and_stabilize(3);
+    create_and_stabilize_(3);
     int leader_idx = cluster_.leader_idx();
     ASSERT_GE(leader_idx, 0);
 
@@ -988,13 +988,13 @@ TEST_F(RaftClusterTest, DifferentConfigChangeReturnsRetryErrorWhenAnotherIsPendi
 
 // leader的写操作没有达到多数派，commit_idx不会被更新
 TEST_F(RaftClusterTest, MinorityLeaderCannotCommitNewEntry) {
-    create_and_set_0_leader(5);
-    ASSERT_TRUE(tick_until_all_committed(1));
-    drop_all_messages();
+    create_and_set_0_leader_(5);
+    ASSERT_TRUE(tick_until_all_committed_(1));
+    drop_all_messages_();
 
     LogIndex base_commit = cluster_.core_ptr(0)->commit_index();
     LogIndex uncommitted_idx =
-        propose_and_replicate_once(0, {1}, WriteOpType::PUT, "111", "111");
+        propose_and_replicate_once_(0, {1}, WriteOpType::PUT, "111", "111");
 
     ASSERT_GT(uncommitted_idx, base_commit);
     ASSERT_EQ(cluster_.core_ptr(0)->commit_index(), base_commit);
@@ -1005,9 +1005,9 @@ TEST_F(RaftClusterTest, MinorityLeaderCannotCommitNewEntry) {
 // 已经接受了写入，但在这次返回前还没有达到多数派提交， 那么客户端应看到的是
 // NOT_YET_COMMIT，而不是 OK。
 TEST_F(RaftClusterTest, PutReturnsNotYetCommitBeforeQuorumCommit) {
-    create_and_set_0_leader(5);
-    ASSERT_TRUE(tick_until_all_committed(1));
-    drop_all_messages();
+    create_and_set_0_leader_(5);
+    ASSERT_TRUE(tick_until_all_committed_(1));
+    drop_all_messages_();
 
     int leader_idx = cluster_.leader_idx();
     ASSERT_EQ(leader_idx, 0);
@@ -1022,7 +1022,7 @@ TEST_F(RaftClusterTest, PutReturnsNotYetCommitBeforeQuorumCommit) {
     ASSERT_GT(target_idx, base_commit);
 
     // 只把这条写复制给一个 follower，不足以形成多数派提交。
-    ASSERT_EQ(replicate_once(leader_idx, {1}), 1);
+    ASSERT_EQ(replicate_once_(leader_idx, {1}), 1);
     EXPECT_EQ(leader->commit_index(), base_commit);
     EXPECT_LT(leader->commit_index(), target_idx);
 
@@ -1031,15 +1031,15 @@ TEST_F(RaftClusterTest, PutReturnsNotYetCommitBeforeQuorumCommit) {
     EXPECT_EQ(leader->commit_index() < target_idx, true);
 
     // 继续复制到多数派，确认它后续可以真正提交。
-    replicate_until_committed(leader_idx, target_idx, {1, 2});
+    replicate_until_committed_(leader_idx, target_idx, {1, 2});
     EXPECT_GE(leader->commit_index(), target_idx);
 }
 
 // Delete 与 Put 的完成语义保持一致：没有在返回前观察到 committed，不能返回 OK。
 TEST_F(RaftClusterTest, DeleteReturnsNotYetCommitBeforeQuorumCommit) {
-    create_and_set_0_leader(5);
-    ASSERT_TRUE(tick_until_all_committed(1));
-    drop_all_messages();
+    create_and_set_0_leader_(5);
+    ASSERT_TRUE(tick_until_all_committed_(1));
+    drop_all_messages_();
 
     int leader_idx = cluster_.leader_idx();
     ASSERT_EQ(leader_idx, 0);
@@ -1051,8 +1051,8 @@ TEST_F(RaftClusterTest, DeleteReturnsNotYetCommitBeforeQuorumCommit) {
     auto [put_status, put_idx] = cluster_.propose(
         leader_idx, WriteOpType::PUT, "delete-not-yet-commit", "v1");
     ASSERT_TRUE(put_status.ok()) << put_status.to_string();
-    ASSERT_TRUE(tick_until_all_committed(put_idx));
-    drop_all_messages();
+    ASSERT_TRUE(tick_until_all_committed_(put_idx));
+    drop_all_messages_();
 
     LogIndex base_commit = leader->commit_index();
     auto [status, target_idx] = cluster_.propose(leader_idx, WriteOpType::DEL,
@@ -1060,7 +1060,7 @@ TEST_F(RaftClusterTest, DeleteReturnsNotYetCommitBeforeQuorumCommit) {
     ASSERT_TRUE(status.ok()) << status.to_string();
     ASSERT_GT(target_idx, base_commit);
 
-    ASSERT_EQ(replicate_once(leader_idx, {1}), 1);
+    ASSERT_EQ(replicate_once_(leader_idx, {1}), 1);
     EXPECT_EQ(leader->commit_index(), base_commit);
     EXPECT_LT(leader->commit_index(), target_idx);
 
@@ -1068,13 +1068,13 @@ TEST_F(RaftClusterTest, DeleteReturnsNotYetCommitBeforeQuorumCommit) {
     // 接受，但提交尚未确认。
     EXPECT_EQ(leader->commit_index() < target_idx, true);
 
-    replicate_until_committed(leader_idx, target_idx, {1, 2});
+    replicate_until_committed_(leader_idx, target_idx, {1, 2});
     EXPECT_GE(leader->commit_index(), target_idx);
 }
 
 // 当leader宕机之后，选取新的leader，是否正常
 TEST_F(RaftClusterTest, LeaderCrash_NewLeaderElected_NoLogLoss) {
-    create_and_stabilize(3);
+    create_and_stabilize_(3);
     auto* old_leader = cluster_.leader_ptr();
     int old_leader_idx = cluster_.leader_idx();
     ASSERT_NE(old_leader, nullptr);
@@ -1084,7 +1084,7 @@ TEST_F(RaftClusterTest, LeaderCrash_NewLeaderElected_NoLogLoss) {
         cluster_.propose(old_leader_idx, WriteOpType::PUT, "k1", "v1");
     ASSERT_TRUE(status.ok());
 
-    tick_until_all_committed(new_idx, 100);
+    tick_until_all_committed_(new_idx, 100);
     LogIndex old_commit = old_leader->commit_index();
     ASSERT_GE(old_commit, new_idx) << "Leader should have committed the entry";
 
@@ -1110,8 +1110,8 @@ TEST_F(RaftClusterTest, LeaderCrash_NewLeaderElected_NoLogLoss) {
 // 测试原本是leader的节点后来被更高的term被打回follower了，
 // 然后集群又选出一个新的leader
 TEST_F(RaftClusterTest, HigherTermVoteRequestForcesLeaderStepDown) {
-    create_and_set_0_leader(3);
-    ASSERT_TRUE(tick_until_all_committed(1));
+    create_and_set_0_leader_(3);
+    ASSERT_TRUE(tick_until_all_committed_(1));
     ASSERT_EQ(cluster_.leader_idx(), 0);
 
     Term higher_term = cluster_.core_ptr(0)->current_term() + 1;
@@ -1128,12 +1128,12 @@ TEST_F(RaftClusterTest, HigherTermVoteRequestForcesLeaderStepDown) {
     ASSERT_EQ(cluster_.core_ptr(0)->role(), ReplicaRole::FOLLOWER);
     ASSERT_EQ(cluster_.leader_idx(), -1);
 
-    elect_with_votes(2, {0, 1});
+    elect_with_votes_(2, {0, 1});
     ASSERT_EQ(cluster_.leader_idx(), 2);
 }
 
 TEST_F(RaftClusterTest, LaggingFollowersCatchUpCommittedLogs) {
-    create_and_stabilize(5);
+    create_and_stabilize_(5);
     cluster_.isolate(3);
     cluster_.isolate(4);
     cluster_.tick_until_stable();
@@ -1158,22 +1158,22 @@ TEST_F(RaftClusterTest, LaggingFollowersCatchUpCommittedLogs) {
 
     ASSERT_LE(cluster_.core_ptr(3)->commit_index(), 1);  //
     ASSERT_LE(cluster_.core_ptr(4)->commit_index(), 1);
-    ASSERT_TRUE(tick_until_all_committed(last_idx));
+    ASSERT_TRUE(tick_until_all_committed_(last_idx));
     ASSERT_EQ(cluster_.core_ptr(3)->commit_index(), last_idx);
     ASSERT_EQ(cluster_.core_ptr(4)->commit_index(), last_idx);
 }
 
 TEST_F(RaftClusterTest, UncommittedOldLeaderLogsAreOverwrittenByNewLeader) {
-    create_and_stabilize(5);
+    create_and_stabilize_(5);
     ASSERT_NE(cluster_.leader_ptr(), nullptr);
     int old_leader_idx = cluster_.leader_idx();
     int other_idx = (old_leader_idx == 0 ? 1 : 0);
 
-    ASSERT_TRUE(tick_until_all_committed(1));
+    ASSERT_TRUE(tick_until_all_committed_(1));
 
     for (int i = 0; i < 5; i++) {
-        ASSERT_EQ(get_node_entries(i).size(), 1U);
-        ASSERT_EQ(get_node_entries(i).back().op_type, WriteOpType::NONE);
+        ASSERT_EQ(get_node_entries_(i).size(), 1U);
+        ASSERT_EQ(get_node_entries_(i).back().op_type, WriteOpType::NONE);
     }
 
     {
@@ -1194,7 +1194,7 @@ TEST_F(RaftClusterTest, UncommittedOldLeaderLogsAreOverwrittenByNewLeader) {
         cluster_.tick_until_stable();
 
         // leader-no-op + 10
-        ASSERT_EQ(get_node_entries(other_idx).size(), 11U);
+        ASSERT_EQ(get_node_entries_(other_idx).size(), 11U);
     }
     {
         // 然后把三个节点拉回来，另外两个节点宕机，然后选出来新的leader，然后写数据
@@ -1218,16 +1218,16 @@ TEST_F(RaftClusterTest, UncommittedOldLeaderLogsAreOverwrittenByNewLeader) {
     }
     // 把那两个节点拉回来，然后tick，检测是否log正确
 
-    std::vector<LogEntry> entries = get_node_entries(0);
+    std::vector<LogEntry> entries = get_node_entries_(0);
     ASSERT_TRUE(!entries.empty());
     ASSERT_EQ(entries.back().key, "key_10");
     cluster_.restore(other_idx);
     cluster_.restore(old_leader_idx);
     ASSERT_TRUE(cluster_.tick_until_stable());
 
-    ASSERT_TRUE(tick_until_all_committed(7));
+    ASSERT_TRUE(tick_until_all_committed_(7));
 
-    entries = get_node_entries(0);
+    entries = get_node_entries_(0);
     ASSERT_EQ(entries.empty(), false);
     // 不要求最后一条一定是 new_key_5，因为 restore
     // 后可能term过高从而重新选举，leader 会追加 no-op。
@@ -1255,23 +1255,23 @@ TEST_F(RaftClusterTest, UncommittedOldLeaderLogsAreOverwrittenByNewLeader) {
 // 注意， commit_idx在A回来给C发送消息后是不可以被推到2的。
 
 TEST_F(RaftClusterTest, Figure8_NoDirectCommitPreviousTerm) {
-    create_and_set_0_leader(5);
-    ASSERT_TRUE(tick_until_all_committed(1));
+    create_and_set_0_leader_(5);
+    ASSERT_TRUE(tick_until_all_committed_(1));
     ASSERT_EQ(cluster_.leader_idx(), 0);
-    drop_all_messages();
+    drop_all_messages_();
 
     // 这里只给B发了消息， 然后
     LogIndex old_term_idx =
-        propose_and_replicate_once(0, {1}, WriteOpType::PUT, "1", "1");
+        propose_and_replicate_once_(0, {1}, WriteOpType::PUT, "1", "1");
     ASSERT_EQ(old_term_idx, 2);
     ASSERT_EQ(cluster_.core_ptr(0)->commit_index(), 1);
 
     // A没了， E当选
     cluster_.isolate(0);
-    elect_with_votes(4, {2, 3});
+    elect_with_votes_(4, {2, 3});
     {
         LogIndex e_idx =
-            propose_and_replicate_once(4, {}, WriteOpType::PUT, "2", "2");
+            propose_and_replicate_once_(4, {}, WriteOpType::PUT, "2", "2");
         ASSERT_EQ(e_idx, 3);
         cluster_.isolate(4);
     }
@@ -1280,42 +1280,42 @@ TEST_F(RaftClusterTest, Figure8_NoDirectCommitPreviousTerm) {
         cluster_.restore(0);
 
         // 这里发起一次投票，但是不会当上
-        assert_not_elected_after_votes(0, {1, 2});
+        assert_not_elected_after_votes_(0, {1, 2});
 
         // A这里应该会当上leader
-        elect_with_votes(0, {1, 2});
+        elect_with_votes_(0, {1, 2});
 
         // A给C发no-op和之前的旧数据，然后这里的commit_idx还得是1
-        ASSERT_EQ(replicate_once(0, {2}), 1);
+        ASSERT_EQ(replicate_once_(0, {2}), 1);
         ASSERT_EQ(cluster_.core_ptr(0)->commit_index(), 1);
 
         LogIndex a_current_term_idx =
-            propose_and_replicate_once(0, {2}, WriteOpType::PUT, "3", "3");
+            propose_and_replicate_once_(0, {2}, WriteOpType::PUT, "3", "3");
         ASSERT_EQ(a_current_term_idx, 4);
-        ASSERT_EQ(get_node_entries(2).back().key, "3");
+        ASSERT_EQ(get_node_entries_(2).back().key, "3");
         ASSERT_EQ(cluster_.core_ptr(0)->commit_index(), 1);
         cluster_.isolate(0);
     }
     {
         cluster_.restore(4);
-        assert_not_elected_after_votes(4, {1, 3});
-        elect_with_votes(4, {1, 3});
+        assert_not_elected_after_votes_(4, {1, 3});
+        elect_with_votes_(4, {1, 3});
 
         // 到这里， 是确保了E当上了leader
 
         LogIndex final_idx =
-            propose_and_replicate_once(4, {1, 3}, WriteOpType::PUT, "4", "4");
+            propose_and_replicate_once_(4, {1, 3}, WriteOpType::PUT, "4", "4");
         ASSERT_EQ(final_idx, 5);  // A:no-op + E:no-op + key=2 + E:no-op + key=4
 
-        replicate_until_committed(4, final_idx, {1, 3});
+        replicate_until_committed_(4, final_idx, {1, 3});
         ASSERT_EQ(cluster_.core_ptr(4)->commit_index(), final_idx);
         ASSERT_LT(cluster_.core_ptr(1)->commit_index(), final_idx);
         ASSERT_LT(cluster_.core_ptr(3)->commit_index(), final_idx);
 
         // 再发一次心跳，把commit_idx传给followers
-        tick_heartbeat(4);
-        ASSERT_GE(replicate_once(4, {1, 3}), 2);
-        assert_committed_at_least({1, 3}, final_idx);
+        tick_heartbeat_(4);
+        ASSERT_GE(replicate_once_(4, {1, 3}), 2);
+        assert_committed_at_least_({1, 3}, final_idx);
     }
 
     {
@@ -1323,8 +1323,8 @@ TEST_F(RaftClusterTest, Figure8_NoDirectCommitPreviousTerm) {
         auto [status_5, idx] = cluster_.propose(4, WriteOpType::PUT, "5", "5");
         ASSERT_TRUE(status_5.ok());
         // 最后所有的会大于这个
-        ASSERT_TRUE(tick_until_all_committed(idx));
-        ASSERT_EQ(get_node_entries(0).back().key, "5");
+        ASSERT_TRUE(tick_until_all_committed_(idx));
+        ASSERT_EQ(get_node_entries_(0).back().key, "5");
     }
 }
 
@@ -1332,11 +1332,11 @@ TEST_F(RaftClusterTest, Figure8_NoDirectCommitPreviousTerm) {
 // 测试一下这个快照， 截断log是否可行
 // 把一个落下的node给他传快照
 TEST_F(RaftClusterTest, InstallSnapshot_Basic) {
-    create_and_set_0_leader(3);
-    ASSERT_TRUE(tick_until_all_committed(1));
+    create_and_set_0_leader_(3);
+    ASSERT_TRUE(tick_until_all_committed_(1));
     auto* leader = cluster_.core_ptr(0);
     ASSERT_TRUE(leader->is_leader());
-    drop_all_messages();
+    drop_all_messages_();
 
     cluster_.isolate(2);
 
@@ -1345,7 +1345,7 @@ TEST_F(RaftClusterTest, InstallSnapshot_Basic) {
     for (int i = 0; i < 5; i++) {
         auto kv = "snap_k" + std::to_string(i);
         auto vv = "snap_v" + std::to_string(i);
-        last_idx = propose_and_replicate_once(0, {1}, WriteOpType::PUT, Key(kv),
+        last_idx = propose_and_replicate_once_(0, {1}, WriteOpType::PUT, Key(kv),
                                               Value(vv));
     }
     ASSERT_EQ(leader->commit_index(), last_idx);
@@ -1368,14 +1368,14 @@ TEST_F(RaftClusterTest, InstallSnapshot_Basic) {
     ASSERT_TRUE(s_new.ok());
 
     // Tick 到全部提交
-    ASSERT_TRUE(tick_until_all_committed(idx_new));
-    ASSERT_EQ(get_node_snapshot(2).first, 3);   // index
-    ASSERT_EQ(get_node_snapshot(2).second, 1);  // term
+    ASSERT_TRUE(tick_until_all_committed_(idx_new));
+    ASSERT_EQ(get_node_snapshot_(2).first, 3);   // index
+    ASSERT_EQ(get_node_snapshot_(2).second, 1);  // term
 }
 
 // 测一下并发写leader的情况
 TEST_F(RaftClusterTest, ConcurrentPropose_ThreadSafety) {
-    create_and_stabilize(5);
+    create_and_stabilize_(5);
     auto* leader = cluster_.leader_ptr();
     ASSERT_NE(leader, nullptr);
     int leader_idx = cluster_.leader_idx();
@@ -1410,19 +1410,19 @@ TEST_F(RaftClusterTest, ConcurrentPropose_ThreadSafety) {
 
     ASSERT_EQ(success_count.load(), kThreads * kOpsPerThread);
 
-    ASSERT_TRUE(tick_until_all_committed(leader->last_log_index(), 10000));
+    ASSERT_TRUE(tick_until_all_committed_(leader->last_log_index(), 10000));
 }
 
 // 检测一个follower如果recovering的话， 是否表现正常
 // 是否不会成为candidate // 是否投票会成功 // 是否能进行propose
 TEST_F(RaftClusterTest, RecoveringFollowerCatchesUpByAppendEntries) {
-    create_and_set_0_leader(3);
-    ASSERT_TRUE(tick_until_all_committed(1));
-    drop_all_messages();
+    create_and_set_0_leader_(3);
+    ASSERT_TRUE(tick_until_all_committed_(1));
+    drop_all_messages_();
 
     cluster_.isolate(1);
     LogIndex target_idx =
-        propose_and_replicate_once(0, {2}, WriteOpType::PUT, "recover_k", "v");
+        propose_and_replicate_once_(0, {2}, WriteOpType::PUT, "recover_k", "v");
     ASSERT_EQ(target_idx, 2);
     ASSERT_EQ(cluster_.core_ptr(0)->commit_index(), target_idx);
 
@@ -1453,8 +1453,8 @@ TEST_F(RaftClusterTest, RecoveringFollowerCatchesUpByAppendEntries) {
     ASSERT_FALSE(vote_result.vote_granted);
 
     cluster_.restore(1);
-    tick_heartbeat(0);
-    ASSERT_EQ(replicate_once(0, {1}), 1);
+    tick_heartbeat_(0);
+    ASSERT_EQ(replicate_once_(0, {1}), 1);
 
     ASSERT_EQ(cluster_.core_ptr(1)->commit_index(), target_idx);
     ASSERT_FALSE(cluster_.core_ptr(1)->is_recovering());
@@ -1464,10 +1464,10 @@ TEST_F(RaftClusterTest, RecoveringFollowerCatchesUpByAppendEntries) {
 // leader进入recovering之后， 应该会退回follower， 不会继续进行心跳。
 // 之后剩下的节点应该可以重新选出来新的leader。
 TEST_F(RaftClusterTest, RecoveringLeaderStepsDownAndNewLeaderElected) {
-    create_and_set_0_leader(3);
-    ASSERT_TRUE(tick_until_all_committed(1));
+    create_and_set_0_leader_(3);
+    ASSERT_TRUE(tick_until_all_committed_(1));
     ASSERT_EQ(cluster_.leader_idx(), 0);
-    drop_all_messages();
+    drop_all_messages_();
 
     cluster_.core_ptr(0)->enter_recovering();
     ASSERT_TRUE(cluster_.core_ptr(0)->is_recovering());
@@ -1486,7 +1486,7 @@ TEST_F(RaftClusterTest, RecoveringLeaderStepsDownAndNewLeaderElected) {
     ASSERT_EQ(cluster_.core_ptr(0)->role(), ReplicaRole::FOLLOWER);
 
     // node0还在recovering，不参与投票；node1只需要node2的票即可当选
-    elect_with_votes(1, {2});
+    elect_with_votes_(1, {2});
     ASSERT_EQ(cluster_.leader_idx(), 1);
 }
 
@@ -1494,15 +1494,15 @@ TEST_F(RaftClusterTest, RecoveringLeaderStepsDownAndNewLeaderElected) {
 // 那么这个follower应该先收到snapshot， 再收到snapshot之后的entries，
 // 最后追上leader的commit_index。
 TEST_F(RaftClusterTest, LaggingFollowerCatchesUpBySnapshotThenEntries) {
-    create_and_set_0_leader(3);
-    ASSERT_TRUE(tick_until_all_committed(1));
-    drop_all_messages();
+    create_and_set_0_leader_(3);
+    ASSERT_TRUE(tick_until_all_committed_(1));
+    drop_all_messages_();
 
     cluster_.isolate(2);
 
     LogIndex last_idx = 0;
     for (int i = 0; i < 5; i++) {
-        last_idx = propose_and_replicate_once(
+        last_idx = propose_and_replicate_once_(
             0, {1}, WriteOpType::PUT, "snap_then_log_" + std::to_string(i),
             "v" + std::to_string(i));
     }
@@ -1516,28 +1516,28 @@ TEST_F(RaftClusterTest, LaggingFollowerCatchesUpBySnapshotThenEntries) {
 
     cluster_.restore(2);
 
-    tick_heartbeat(0);
+    tick_heartbeat_(0);
     ASSERT_EQ(cluster_.route_messages_from_to(
                   0, RaftMessageType::INSTALL_SNAPSHOT, {2}),
               1);
     ASSERT_EQ(cluster_.core_ptr(2)->snapshot_index(), 4);
     ASSERT_EQ(cluster_.core_ptr(2)->commit_index(), 4);
 
-    tick_heartbeat(0);
-    ASSERT_EQ(replicate_once(0, {2}), 1);
+    tick_heartbeat_(0);
+    ASSERT_EQ(replicate_once_(0, {2}), 1);
 
     ASSERT_EQ(cluster_.core_ptr(2)->commit_index(), last_idx);
-    ASSERT_EQ(get_node_entries(2).back().key, "snap_then_log_4");
+    ASSERT_EQ(get_node_entries_(2).back().key, "snap_then_log_4");
 }
 // 一开始0是leader，然后被隔离了，2当了leader，在提交no-op之前的get操作会不行，当提交了no-op之后，commit_idx推进了之后，才可以进行get操作
 TEST_F(RaftClusterTest, ReadIndexRequiresCommittedCurrentTermEntry) {
-    create_and_set_0_leader(3);
-    ASSERT_TRUE(tick_until_all_committed(1));
+    create_and_set_0_leader_(3);
+    ASSERT_TRUE(tick_until_all_committed_(1));
     ASSERT_EQ(cluster_.leader_idx(), 0);
-    drop_all_messages();
+    drop_all_messages_();
 
     cluster_.isolate(0);
-    elect_with_votes(2, {1});
+    elect_with_votes_(2, {1});
     ASSERT_EQ(cluster_.leader_idx(), 2);
 
     RaftEffects read_effects;
@@ -1551,7 +1551,7 @@ TEST_F(RaftClusterTest, ReadIndexRequiresCommittedCurrentTermEntry) {
     EXPECT_TRUE(read_effects.messages.empty());
 
     LogIndex current_term_idx = cluster_.core_ptr(2)->last_log_index();
-    replicate_until_committed(2, current_term_idx, {1});
+    replicate_until_committed_(2, current_term_idx, {1});
 
     status = cluster_.core_ptr(2)->build_read_quorum_check(
         read_effects, read_index, read_term, voters, /*read_quorum_seq=*/2);
@@ -1567,15 +1567,15 @@ TEST_F(RaftClusterTest, ReadIndexRequiresCommittedCurrentTermEntry) {
 // term 匹配的响应（拒绝 prev 不对齐同样是任期确认证据）；多数派检查绝不产出
 // INSTALL_SNAPSHOT、绝不触碰 next/match 进度——快照追赶只属于复制路径。
 TEST_F(RaftClusterTest, ReadQuorumReachesLaggingVoterWithoutSnapshotMsg) {
-    create_and_set_0_leader(3);
-    ASSERT_TRUE(tick_until_all_committed(1));
+    create_and_set_0_leader_(3);
+    ASSERT_TRUE(tick_until_all_committed_(1));
     ASSERT_EQ(cluster_.leader_idx(), 0);
-    drop_all_messages();
+    drop_all_messages_();
 
     // 写入并提交，然后 leader 做 snapshot 截断
     LogIndex last_idx = 0;
     for (int i = 0; i < 5; i++) {
-        last_idx = propose_and_replicate_once(0, {1, 2}, WriteOpType::PUT,
+        last_idx = propose_and_replicate_once_(0, {1, 2}, WriteOpType::PUT,
                                               "snap_read_" + std::to_string(i),
                                               "v" + std::to_string(i));
     }
@@ -1587,10 +1587,10 @@ TEST_F(RaftClusterTest, ReadQuorumReachesLaggingVoterWithoutSnapshotMsg) {
 
     // node 2 严重落后（其 next 在快照边界之下）。读多数派检查无视 next_index，
     // 直接 heartbeat 形参覆盖全部 voter。
-    set_node_next_index(0, cluster_.replica_id(2), 3);
-    const LogIndex next_before = get_node_next_index(0, cluster_.replica_id(2));
+    set_node_next_index_(0, cluster_.replica_id(2), 3);
+    const LogIndex next_before = get_node_next_index_(0, cluster_.replica_id(2));
     const LogIndex inflight_before =
-        get_inflight_snapshot_index(0, cluster_.replica_id(2));
+        get_inflight_snapshot_index_(0, cluster_.replica_id(2));
 
     RaftEffects read_effects;
     LogIndex read_index = 0;
@@ -1625,19 +1625,19 @@ TEST_F(RaftClusterTest, ReadQuorumReachesLaggingVoterWithoutSnapshotMsg) {
     EXPECT_EQ(read_quorum_message_count, 2);
     EXPECT_GE(confirmed, limit);
     // 多数派检查不污染复制进度（C.7 回归断言）。
-    EXPECT_EQ(get_node_next_index(0, cluster_.replica_id(2)), next_before);
-    EXPECT_EQ(get_inflight_snapshot_index(0, cluster_.replica_id(2)), inflight_before);
+    EXPECT_EQ(get_node_next_index_(0, cluster_.replica_id(2)), next_before);
+    EXPECT_EQ(get_inflight_snapshot_index_(0, cluster_.replica_id(2)), inflight_before);
 }
 
 TEST_F(RaftClusterTest, InstallSnapshotSuccessUsesSentSnapshotIndex) {
-    create_and_set_0_leader(3);
-    ASSERT_TRUE(tick_until_all_committed(1));
+    create_and_set_0_leader_(3);
+    ASSERT_TRUE(tick_until_all_committed_(1));
     ASSERT_EQ(cluster_.leader_idx(), 0);
-    drop_all_messages();
+    drop_all_messages_();
 
     LogIndex last_idx = 0;
     for (int i = 0; i < 5; i++) {
-        last_idx = propose_and_replicate_once(0, {1, 2}, WriteOpType::PUT,
+        last_idx = propose_and_replicate_once_(0, {1, 2}, WriteOpType::PUT,
                                               "snap_ack_" + std::to_string(i),
                                               "v" + std::to_string(i));
     }
@@ -1647,9 +1647,9 @@ TEST_F(RaftClusterTest, InstallSnapshotSuccessUsesSentSnapshotIndex) {
     ASSERT_TRUE(cluster_.core_ptr(0)->truncate_log(4).ok());
     ASSERT_EQ(cluster_.core_ptr(0)->snapshot_index(), 4);
 
-    set_node_next_index(0, cluster_.replica_id(2), 3);
+    set_node_next_index_(0, cluster_.replica_id(2), 3);
 
-    tick_heartbeat(0);
+    tick_heartbeat_(0);
 
     bool found_snapshot = false;
     RaftMessage snapshot_msg;
@@ -1677,22 +1677,22 @@ TEST_F(RaftClusterTest, InstallSnapshotSuccessUsesSentSnapshotIndex) {
         snapshot_msg.target.replica_id, snapshot_msg.snapshot_param, res,
         response_effects);
 
-    EXPECT_EQ(get_node_next_index(0, snapshot_msg.target.replica_id),
+    EXPECT_EQ(get_node_next_index_(0, snapshot_msg.target.replica_id),
               snapshot_msg.snapshot_param.snapshot_index + 1);
-    EXPECT_EQ(get_snapshot_watermark(0, snapshot_msg.target.replica_id),
+    EXPECT_EQ(get_snapshot_watermark_(0, snapshot_msg.target.replica_id),
               snapshot_msg.snapshot_param.snapshot_index);
-    EXPECT_EQ(get_inflight_snapshot_index(0, snapshot_msg.target.replica_id),
+    EXPECT_EQ(get_inflight_snapshot_index_(0, snapshot_msg.target.replica_id),
               0);
 }
 TEST_F(RaftClusterTest, InstallSnapshotCoveredWatermarkUpdatesProgress) {
-    create_and_set_0_leader(3);
-    ASSERT_TRUE(tick_until_all_committed(1));
+    create_and_set_0_leader_(3);
+    ASSERT_TRUE(tick_until_all_committed_(1));
     ASSERT_EQ(cluster_.leader_idx(), 0);
-    drop_all_messages();
+    drop_all_messages_();
 
     LogIndex last_idx = 0;
     for (int i = 0; i < 5; i++) {
-        last_idx = propose_and_replicate_once(0, {1, 2}, WriteOpType::PUT,
+        last_idx = propose_and_replicate_once_(0, {1, 2}, WriteOpType::PUT,
                                               "snap_equal_" + std::to_string(i),
                                               "v" + std::to_string(i));
     }
@@ -1702,10 +1702,10 @@ TEST_F(RaftClusterTest, InstallSnapshotCoveredWatermarkUpdatesProgress) {
     ASSERT_TRUE(cluster_.core_ptr(0)->truncate_log(4).ok());
     ASSERT_EQ(cluster_.core_ptr(0)->snapshot_index(), 4);
 
-    set_node_next_index(0, cluster_.replica_id(2), 3);
+    set_node_next_index_(0, cluster_.replica_id(2), 3);
 
     // 心跳驱动复制路径产出 INSTALL_SNAPSHOT（同 InstallSnapshotSuccessUsesSentSnapshotIndex）。
-    tick_heartbeat(0);
+    tick_heartbeat_(0);
 
     bool found_snapshot = false;
     RaftMessage snapshot_msg;
@@ -1730,22 +1730,22 @@ TEST_F(RaftClusterTest, InstallSnapshotCoveredWatermarkUpdatesProgress) {
         snapshot_msg.target.replica_id, snapshot_msg.snapshot_param, res,
         response_effects);
 
-    EXPECT_EQ(get_node_next_index(0, snapshot_msg.target.replica_id),
+    EXPECT_EQ(get_node_next_index_(0, snapshot_msg.target.replica_id),
               snapshot_msg.snapshot_param.snapshot_index + 1);
-    EXPECT_EQ(get_snapshot_watermark(0, snapshot_msg.target.replica_id),
+    EXPECT_EQ(get_snapshot_watermark_(0, snapshot_msg.target.replica_id),
               snapshot_msg.snapshot_param.snapshot_index);
-    EXPECT_EQ(get_inflight_snapshot_index(0, snapshot_msg.target.replica_id),
+    EXPECT_EQ(get_inflight_snapshot_index_(0, snapshot_msg.target.replica_id),
               0);
 }
 
-TEST_F(RaftClusterTest, InstallSnapshotHigherWatermarkUpdatesProgress) {    create_and_set_0_leader(3);
-    ASSERT_TRUE(tick_until_all_committed(1));
+TEST_F(RaftClusterTest, InstallSnapshotHigherWatermarkUpdatesProgress) {    create_and_set_0_leader_(3);
+    ASSERT_TRUE(tick_until_all_committed_(1));
     ASSERT_EQ(cluster_.leader_idx(), 0);
-    drop_all_messages();
+    drop_all_messages_();
 
     LogIndex last_idx = 0;
     for (int i = 0; i < 5; i++) {
-        last_idx = propose_and_replicate_once(0, {1, 2}, WriteOpType::PUT,
+        last_idx = propose_and_replicate_once_(0, {1, 2}, WriteOpType::PUT,
                                               "snap_ahead_" + std::to_string(i),
                                               "v" + std::to_string(i));
     }
@@ -1760,10 +1760,10 @@ TEST_F(RaftClusterTest, InstallSnapshotHigherWatermarkUpdatesProgress) {    crea
     ASSERT_GT(cluster_.core_ptr(2)->snapshot_index(),
               cluster_.core_ptr(0)->snapshot_index());
 
-    set_node_next_index(0, cluster_.replica_id(2), 3);
+    set_node_next_index_(0, cluster_.replica_id(2), 3);
 
     // 心跳驱动复制路径产出 INSTALL_SNAPSHOT（同 InstallSnapshotSuccessUsesSentSnapshotIndex）。
-    tick_heartbeat(0);
+    tick_heartbeat_(0);
 
     bool found_snapshot = false;
     RaftMessage snapshot_msg;
@@ -1788,11 +1788,11 @@ TEST_F(RaftClusterTest, InstallSnapshotHigherWatermarkUpdatesProgress) {    crea
         snapshot_msg.target.replica_id, snapshot_msg.snapshot_param, res,
         response_effects);
 
-    EXPECT_EQ(get_node_next_index(0, snapshot_msg.target.replica_id),
+    EXPECT_EQ(get_node_next_index_(0, snapshot_msg.target.replica_id),
               cluster_.core_ptr(2)->snapshot_index() + 1);
-    EXPECT_EQ(get_snapshot_watermark(0, snapshot_msg.target.replica_id),
+    EXPECT_EQ(get_snapshot_watermark_(0, snapshot_msg.target.replica_id),
               cluster_.core_ptr(2)->snapshot_index());
-    EXPECT_EQ(get_inflight_snapshot_index(0, snapshot_msg.target.replica_id),
+    EXPECT_EQ(get_inflight_snapshot_index_(0, snapshot_msg.target.replica_id),
               0);
 }
 
@@ -1804,34 +1804,34 @@ TEST_F(RaftClusterTest, InstallSnapshotHigherWatermarkUpdatesProgress) {    crea
 // 当选(term=3)。此时记录的 next_index[B] 就会比B实际的多，所以会 res.success =
 // false
 TEST_F(RaftClusterTest, ReadIndexCountsRejectedAppendEntriesWithMatchingTerm) {
-    create_and_set_0_leader(3);
-    ASSERT_TRUE(tick_until_all_committed(1));
+    create_and_set_0_leader_(3);
+    ASSERT_TRUE(tick_until_all_committed_(1));
     ASSERT_EQ(cluster_.leader_idx(), 0);
-    drop_all_messages();
+    drop_all_messages_();
 
     // B 先被隔离并落后；A 只靠 self + C 提交一条 term=1 日志。
     cluster_.isolate(1);
     LogIndex idx =
-        propose_and_replicate_once(0, {2}, WriteOpType::PUT, "k1", "v1");
+        propose_and_replicate_once_(0, {2}, WriteOpType::PUT, "k1", "v1");
     ASSERT_EQ(cluster_.core_ptr(0)->commit_index(), idx);
     ASSERT_LT(cluster_.core_ptr(1)->last_log_index(), idx);
-    drop_all_messages();
+    drop_all_messages_();
 
     // 恢复 B，让真实存在且日志落后的 B 发起选举。A 会因为更高 term 退为
     // follower，但会因为 B 的日志不够新而拒绝投票，所以 B 不会当选。
     cluster_.restore(1);
-    assert_not_elected_after_votes(1, {0});
+    assert_not_elected_after_votes_(1, {0});
     ASSERT_EQ(cluster_.core_ptr(0)->current_term(), 2);
 
     // 再次隔离 B，保证 A 重新当选和提交当前 term no-op 的过程只和 C 通信，
     // B 不会被顺便追平。
     cluster_.isolate(1);
-    elect_with_votes(0, {2});
+    elect_with_votes_(0, {2});
     ASSERT_EQ(cluster_.leader_idx(), 0);
-    drop_all_messages();
+    drop_all_messages_();
 
     // 提交 A 的 no-op，确保 has_committed_current_term_entry 通过
-    replicate_until_committed(0, cluster_.core_ptr(0)->last_log_index(), {2});
+    replicate_until_committed_(0, cluster_.core_ptr(0)->last_log_index(), {2});
 
     // 恢复 B。B 仍然缺少 index=idx 的日志；等它收到 A 的 ReadIndex 多数派检查时，
     // 会先被 AppendEntries 的 term 推进到 read_term，再因为 prev_log 不存在而
@@ -1850,7 +1850,7 @@ TEST_F(RaftClusterTest, ReadIndexCountsRejectedAppendEntriesWithMatchingTerm) {
         read_effects, read_index, read_term, voters, /*read_quorum_seq=*/1);
     ASSERT_TRUE(status.ok()) << status.to_string();
 
-    const LogIndex next_before = get_node_next_index(0, cluster_.replica_id(1));
+    const LogIndex next_before = get_node_next_index_(0, cluster_.replica_id(1));
 
     int success_cnt = 1;
     int limit = cluster_.core_ptr(0)->quorum_size();
@@ -1881,7 +1881,7 @@ TEST_F(RaftClusterTest, ReadIndexCountsRejectedAppendEntriesWithMatchingTerm) {
 
     EXPECT_GE(success_cnt, limit);
     // 多数派检查响应只计票，绝不推进复制进度（不经过 handle_append_response）。
-    EXPECT_EQ(get_node_next_index(0, cluster_.replica_id(1)), next_before);
+    EXPECT_EQ(get_node_next_index_(0, cluster_.replica_id(1)), next_before);
 }
 
 // 不变量2：本地快照完成只推进压缩边界，绝不把快照捕获时的旧成员配置装回 Raft。
@@ -1891,22 +1891,22 @@ TEST_F(RaftClusterTest, ReadIndexCountsRejectedAppendEntriesWithMatchingTerm) {
 // 装 snapshot_members。本测试是回归保护——若未来有人把两条路径重新合并，
 // 这里会红。
 TEST_F(RaftClusterTest, LocalSnapshotFinishDoesNotRollbackMembership) {
-    create_and_set_0_leader(3);
-    ASSERT_TRUE(tick_until_all_committed(1));
+    create_and_set_0_leader_(3);
+    ASSERT_TRUE(tick_until_all_committed_(1));
     ASSERT_EQ(cluster_.leader_idx(), 0);
-    drop_all_messages();
+    drop_all_messages_();
 
     // leader 提交 3 条 KV 日志并 apply，为本地快照做准备
     LogIndex last_idx = 0;
     for (int i = 0; i < 3; ++i) {
-        last_idx = propose_and_replicate_once(0, {1, 2}, WriteOpType::PUT,
+        last_idx = propose_and_replicate_once_(0, {1, 2}, WriteOpType::PUT,
                                               "snap_member_" + std::to_string(i),
                                               "v" + std::to_string(i));
     }
     cluster_.core_ptr(0)->advance_last_applied(last_idx);
     cluster_.core_ptr(1)->advance_last_applied(last_idx);
     cluster_.core_ptr(2)->advance_last_applied(last_idx);
-    drop_all_messages();
+    drop_all_messages_();
 
     // 捕获快照：索引 last_idx。本地路径约定传空 members（不装回捕获时的旧配置）。
     RaftEffects unused_effects;
@@ -1963,15 +1963,15 @@ TEST_F(RaftClusterTest, LocalSnapshotFinishDoesNotRollbackMembership) {
 //   5. 断言 inflight 归零，且下一次 tick 能重新产出 INSTALL_SNAPSHOT
 //      （快照追赶恢复，而不是永久卡死）。
 TEST_F(RaftClusterTest, SnapshotSendFailedClearsInflightAndRecovers) {
-    create_and_set_0_leader(3);
-    ASSERT_TRUE(tick_until_all_committed(1));
+    create_and_set_0_leader_(3);
+    ASSERT_TRUE(tick_until_all_committed_(1));
     ASSERT_EQ(cluster_.leader_idx(), 0);
-    drop_all_messages();
+    drop_all_messages_();
 
     // leader 与 node2 提交 4 条日志并 apply；node1 保持落后
     LogIndex last_idx = 0;
     for (int i = 0; i < 4; ++i) {
-        last_idx = propose_and_replicate_once(0, {2}, WriteOpType::PUT,
+        last_idx = propose_and_replicate_once_(0, {2}, WriteOpType::PUT,
                                               "orphan_k" + std::to_string(i),
                                               "v" + std::to_string(i));
     }
@@ -1982,17 +1982,17 @@ TEST_F(RaftClusterTest, SnapshotSendFailedClearsInflightAndRecovers) {
     // leader 本地打快照：snapshot_index = 2（快照边界之下只剩 entry 3、4）
     ASSERT_TRUE(cluster_.core_ptr(0)->truncate_log(2).ok());
     ASSERT_EQ(cluster_.core_ptr(0)->snapshot_index(), 2);
-    drop_all_messages();
+    drop_all_messages_();
 
     // node1 的 next_index 压到 1：prev(0) < snapshot_index(2)，
     // 下一次复制构造必然走 INSTALL_SNAPSHOT 分支
-    set_node_next_index(0, cluster_.replica_id(1), 1);
+    set_node_next_index_(0, cluster_.replica_id(1), 1);
 
     // 立即触发一次心跳广播（心跳也走 broadcast_append_entries →
     // build_append_entries_message），产出 INSTALL_SNAPSHOT，inflight 置位
-    tick_heartbeat(0);
+    tick_heartbeat_(0);
     const ReplicaID node1_id = cluster_.replica_id(1);
-    ASSERT_EQ(get_inflight_snapshot_index(0, node1_id), 2)
+    ASSERT_EQ(get_inflight_snapshot_index_(0, node1_id), 2)
         << "heartbeat must mark snapshot inflight for lagging follower";
 
     // 提取被丢弃的 INSTALL_SNAPSHOT（不投递，模拟消息在 dispatcher 层丢失）
@@ -2015,12 +2015,12 @@ TEST_F(RaftClusterTest, SnapshotSendFailedClearsInflightAndRecovers) {
     }
 
     // 断言1：inflight 已清零
-    EXPECT_EQ(get_inflight_snapshot_index(0, node1_id), 0)
+    EXPECT_EQ(get_inflight_snapshot_index_(0, node1_id), 0)
         << "send-failed event must clear snapshot inflight";
 
     // 断言2：下一次心跳能重新产出 INSTALL_SNAPSHOT（追赶恢复）
-    drop_all_messages();
-    tick_heartbeat(0);
+    drop_all_messages_();
+    tick_heartbeat_(0);
     bool found_retry = false;
     for (const RaftMessage& msg : cluster_.outbox_of(0)) {
         if (msg.type == RaftMessageType::INSTALL_SNAPSHOT &&
@@ -2042,16 +2042,16 @@ TEST_F(RaftClusterTest, SnapshotSendFailedClearsInflightAndRecovers) {
 // 确定性：协议层直接构造 3 节点集群与 100 条 backlog，逐轮预算提取并
 // 断言每轮条数与 has_more 语义——无并发窗口。
 TEST_F(RaftClusterTest, BoundedExtractRespectsEntryBudgetAndConfigNotBlocked) {
-    create_and_set_0_leader(3);
-    ASSERT_TRUE(tick_until_all_committed(1));
+    create_and_set_0_leader_(3);
+    ASSERT_TRUE(tick_until_all_committed_(1));
     ASSERT_EQ(cluster_.leader_idx(), 0);
-    drop_all_messages();
+    drop_all_messages_();
 
     // 6 条 KV backlog（不驱动复制，commit 停在本地 propose？——单节点
     // quorum 会立即 commit；这里用 propose_and_replicate_once 逐条提交
     // 后统一只让 node0 保留未 apply 的 backlog）。
     for (int i = 0; i < 6; ++i) {
-        propose_and_replicate_once(0, {1, 2}, WriteOpType::PUT,
+        propose_and_replicate_once_(0, {1, 2}, WriteOpType::PUT,
                                    "budget_k" + std::to_string(i), "v");
     }
     const LogIndex last_idx = cluster_.core_ptr(0)->commit_index();
@@ -2106,7 +2106,7 @@ TEST_F(RaftClusterTest, BoundedExtractRespectsEntryBudgetAndConfigNotBlocked) {
     Status cfg_status = cluster_.core_ptr(0)->ensure_add_learner(cfg_member, cfg_effects);
     ASSERT_TRUE(cfg_status.ok()) << cfg_status.to_string();
     ASSERT_TRUE(cluster_.drive_raft_effects(0, std::move(cfg_effects)).ok());
-    replicate_until_committed(0, cluster_.core_ptr(0)->last_log_index(), {1, 2});
+    replicate_until_committed_(0, cluster_.core_ptr(0)->last_log_index(), {1, 2});
     has_more = false;
     std::vector<LogEntry> cfg_batch =
         cluster_.core_ptr(0)->extract_committed_entries(0, 0, &has_more);
@@ -2150,13 +2150,13 @@ TEST_F(RaftClusterTest, BoundedExtractPassesOversizedSingleAndConfigEntries) {
 // 确定性：协议层直构。leader 打快照把 WAL 压到 commit 位置（last_log_index
 // == snapshot_index），再构造多数派检查断言四元组取值与零副作用。
 TEST_F(RaftClusterTest, ReadQuorumAtSnapshotBoundaryUsesCompactionTerm) {
-    create_and_set_0_leader(3);
-    ASSERT_TRUE(tick_until_all_committed(1));
-    drop_all_messages();
+    create_and_set_0_leader_(3);
+    ASSERT_TRUE(tick_until_all_committed_(1));
+    drop_all_messages_();
 
     // 复制两条 KV 并让 followers 确认，leader commit 到 3。
     for (int i = 0; i < 2; ++i) {
-        propose_and_replicate_once(0, {1, 2}, WriteOpType::PUT,
+        propose_and_replicate_once_(0, {1, 2}, WriteOpType::PUT,
                                    "boundary_k" + std::to_string(i), "v");
     }
     const LogIndex committed = cluster_.core_ptr(0)->commit_index();

@@ -28,21 +28,21 @@ class ReplicaMetaPersistEngineTest : public ::testing::Test {
         fs::remove_all(base_dir_, ec);
     }
 
-    fs::path replica_dir(const ReplicaID& replica_id) const {
+    fs::path replica_dir_(const ReplicaID& replica_id) const {
         return adviskv::replica_dir(base_dir_, replica_id);
     }
 
-    fs::path meta_path(const ReplicaID& replica_id) const {
-        return adviskv::replica_meta_file(replica_dir(replica_id));
+    fs::path meta_path_(const ReplicaID& replica_id) const {
+        return adviskv::replica_meta_file(replica_dir_(replica_id));
     }
 
-    static PeerMember make_member(std::string node_id, ReplicaID replica_id,
+    static PeerMember make_member_(std::string node_id, ReplicaID replica_id,
                                   std::string ip, int32_t port) {
         return PeerMember{std::move(node_id), replica_id,
                           Endpoint{std::move(ip), port}};
     }
 
-    ReplicaMetaPayload make_payload(const ReplicaID& replica_id) const {
+    ReplicaMetaPayload make_payload_(const ReplicaID& replica_id) const {
         return ReplicaMetaPayload{
             ReplicaInitParam{
                 replica_id,
@@ -58,9 +58,9 @@ class ReplicaMetaPersistEngineTest : public ::testing::Test {
 
     Endpoint endpoint_{"127.0.0.1", 1000};
     std::vector<PeerMember> members_{
-        make_member("node-1", ReplicaID{101, 7, 0}, "127.0.0.1", 1000),
-        make_member("node-2", ReplicaID{101, 7, 1}, "127.0.0.1", 1001),
-        make_member("node-3", replica_id_, "127.0.0.1", 1002),
+        make_member_("node-1", ReplicaID{101, 7, 0}, "127.0.0.1", 1000),
+        make_member_("node-2", ReplicaID{101, 7, 1}, "127.0.0.1", 1001),
+        make_member_("node-3", replica_id_, "127.0.0.1", 1002),
     };
 
     static inline int sequence_{0};
@@ -71,13 +71,13 @@ class ReplicaMetaPersistEngineTest : public ::testing::Test {
 TEST_F(ReplicaMetaPersistEngineTest, SaveAndLoadReplicaMetaRoundTrip) {
     ReplicaMetaPersistEngine persist{base_dir_.string()};
 
-    ReplicaMetaPayload save_payload = make_payload(replica_id_);
+    ReplicaMetaPayload save_payload = make_payload_(replica_id_);
 
     Status status = persist.save_replica_meta(save_payload);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     {
         ReplicaMetaPayload payload;
-        status = persist.load_replica_meta(meta_path(replica_id_), payload);
+        status = persist.load_replica_meta(meta_path_(replica_id_), payload);
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
         EXPECT_EQ(payload.init_param.replica_id,
@@ -99,9 +99,9 @@ TEST_F(ReplicaMetaPersistEngineTest,
 
     ReplicaID first{101, 7, 0};
     ReplicaID second{102, 8, 0};
-    Status status = persist.save_replica_meta(make_payload(first));
+    Status status = persist.save_replica_meta(make_payload_(first));
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
-    status = persist.save_replica_meta(make_payload(second));
+    status = persist.save_replica_meta(make_payload_(second));
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
     // 这里是一个干扰的，代表我们过滤掉这种了
@@ -114,11 +114,11 @@ TEST_F(ReplicaMetaPersistEngineTest,
 
     std::vector<fs::path> paths = persist.scan_replica_meta_files();
     ASSERT_EQ(paths.size(), 2U);
-    EXPECT_EQ(paths[0], meta_path(first));
-    EXPECT_EQ(paths[1], meta_path(second));
-    EXPECT_NE(std::find(paths.begin(), paths.end(), meta_path(first)),
+    EXPECT_EQ(paths[0], meta_path_(first));
+    EXPECT_EQ(paths[1], meta_path_(second));
+    EXPECT_NE(std::find(paths.begin(), paths.end(), meta_path_(first)),
               paths.end());
-    EXPECT_NE(std::find(paths.begin(), paths.end(), meta_path(second)),
+    EXPECT_NE(std::find(paths.begin(), paths.end(), meta_path_(second)),
               paths.end());
 }
 
@@ -129,22 +129,22 @@ TEST_F(ReplicaMetaPersistEngineTest, EmptyOrMissingMetaReturnsNoDataOrError) {
     EXPECT_TRUE(persist.scan_replica_meta_files().empty());
 
     ReplicaMetaPayload payload;
-    Status status = persist.load_replica_meta(meta_path(replica_id_), payload);
+    Status status = persist.load_replica_meta(meta_path_(replica_id_), payload);
     EXPECT_TRUE(status.fail());
 }
 
 // 检测meta文件内容损坏时load失败。
 TEST_F(ReplicaMetaPersistEngineTest, LoadCorruptedReplicaMetaFails) {
-    ASSERT_TRUE(fs::create_directories(replica_dir(replica_id_)));
+    ASSERT_TRUE(fs::create_directories(replica_dir_(replica_id_)));
     {
-        std::ofstream out(meta_path(replica_id_), std::ios::binary);
+        std::ofstream out(meta_path_(replica_id_), std::ios::binary);
         ASSERT_TRUE(out.is_open());
         out << "corrupted replica meta";  // 覆盖写
     }
 
     ReplicaMetaPersistEngine persist{base_dir_.string()};
     ReplicaMetaPayload payload;
-    Status status = persist.load_replica_meta(meta_path(replica_id_), payload);
+    Status status = persist.load_replica_meta(meta_path_(replica_id_), payload);
     EXPECT_TRUE(status.fail());
 }
 

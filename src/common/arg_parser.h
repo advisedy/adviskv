@@ -16,19 +16,19 @@ namespace adviskv {
 class ArgParser {
 public:
     void add_string(std::string name, std::string& output) {
-        add(std::move(name), [&output](const std::string& value) { output = value; });
+        add_(std::move(name), [&output](const std::string& value) { output = value; });
     }
 
     void add_int32(std::string name, int32_t& output) {
-        add(std::move(name), [&output](const std::string& value) { output = std::stoi(value); });
+        add_(std::move(name), [&output](const std::string& value) { output = std::stoi(value); });
     }
 
     void add_int64(std::string name, int64_t& output) {
-        add(std::move(name), [&output](const std::string& value) { output = std::stoll(value); });
+        add_(std::move(name), [&output](const std::string& value) { output = std::stoll(value); });
     }
 
     void add_double(std::string name, double& output) {
-        add(std::move(name), [&output](const std::string& value) { output = std::stod(value); });
+        add_(std::move(name), [&output](const std::string& value) { output = std::stod(value); });
     }
 
     bool parse(int argc, char** argv) const {
@@ -46,7 +46,7 @@ public:
 
             std::string name = arg.substr(2, eq - 2);
             std::string value = arg.substr(eq + 1);
-            const Option* option = find(name);
+            const Option* option = find_(name);
             if (option == nullptr) {
                 fmt::print(stderr, "unknown option '--{}'\n", name);
                 return false;
@@ -69,9 +69,9 @@ private:
         Setter set;
     };
 
-    void add(std::string name, Setter setter) { options_.push_back(Option{std::move(name), std::move(setter)}); }
+    void add_(std::string name, Setter setter) { options_.push_back(Option{std::move(name), std::move(setter)}); }
 
-    const Option* find(std::string_view name) const {
+    const Option* find_(std::string_view name) const {
         for (const Option& option : options_) {
             if (option.name == name) {
                 return &option;

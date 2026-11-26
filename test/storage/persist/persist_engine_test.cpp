@@ -68,45 +68,45 @@ protected:
         return PersistEngine(base_dir_.string(), replica_id_);
     }
 
-    fs::path wal_path() const {
+    fs::path wal_path_() const {
         return adviskv::wal_file(adviskv::replica_dir(base_dir_, replica_id_));
     }
 
-    static LogEntry make_entry(Term term, LogIndex index, WriteOpType op_type, std::string key, std::string value) {
+    static LogEntry make_entry_(Term term, LogIndex index, WriteOpType op_type, std::string key, std::string value) {
         return LogEntry{term, index, op_type, std::move(key), std::move(value)};
     }
 
-    static std::vector<uint8_t> encode_wal_payload(const LogEntry& entry) {
+    static std::vector<uint8_t> encode_wal_payload_(const LogEntry& entry) {
         BufferWriter buf;
         binary::encode(entry, buf);
         return buf.take();
     }
 
-    static std::vector<uint8_t> encode_wal_record(const LogEntry& entry) {
-        std::vector<uint8_t> payload = encode_wal_payload(entry);
+    static std::vector<uint8_t> encode_wal_record_(const LogEntry& entry) {
+        std::vector<uint8_t> payload = encode_wal_payload_(entry);
         const int32_t data_len = static_cast<int32_t>(payload.size());
         const uint32_t crc = compute_crc32(payload.data(), payload.size());
 
         std::vector<uint8_t> record;
-        append_raw_value(record, data_len);
-        append_raw_value(record, crc);
+        append_raw_value_(record, data_len);
+        append_raw_value_(record, crc);
         record.insert(record.end(), payload.begin(), payload.end());
         return record;
     }
 
-    static std::vector<uint8_t> encode_wal_record_with_bad_crc(const LogEntry& entry) {
-        std::vector<uint8_t> record = encode_wal_record(entry);
+    static std::vector<uint8_t> encode_wal_record_with_bad_crc_(const LogEntry& entry) {
+        std::vector<uint8_t> record = encode_wal_record_(entry);
         record.back() ^= 0x01;
         return record;
     }
 
     template <typename T>
-    static void append_raw_value(std::vector<uint8_t>& out, const T& value) {
+    static void append_raw_value_(std::vector<uint8_t>& out, const T& value) {
         const auto* p = reinterpret_cast<const uint8_t*>(&value);
         out.insert(out.end(), p, p + sizeof(T));
     }
 
-    static void append_raw_bytes(const fs::path& path, const std::vector<uint8_t>& bytes) {
+    static void append_raw_bytes_(const fs::path& path, const std::vector<uint8_t>& bytes) {
         std::ofstream out(path, std::ios::binary | std::ios::app);
         ASSERT_TRUE(out.is_open()) << path.string();
         out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -138,9 +138,9 @@ TEST_F(PersistEngineTest, AppendWalBatchAndReadBackEntries) {
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
     const std::vector<LogEntry> expected = {
-            make_entry(1, 1, WriteOpType::PUT, "k1", "v1"),
-            make_entry(1, 2, WriteOpType::DEL, "k2", ""),
-            make_entry(2, 3, WriteOpType::PUT, "k3", "v3"),
+            make_entry_(1, 1, WriteOpType::PUT, "k1", "v1"),
+            make_entry_(1, 2, WriteOpType::DEL, "k2", ""),
+            make_entry_(2, 3, WriteOpType::PUT, "k3", "v3"),
     };
 
     status = engine.wal().append_batch(expected);
@@ -167,15 +167,15 @@ TEST_F(PersistEngineTest, ConfigChangeWalPersistsMemberFields) {
     Status status = engine.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
-    LogEntry add_learner = make_entry(3, 10, WriteOpType::ADD_LEARNER, "", "");
+    LogEntry add_learner = make_entry_(3, 10, WriteOpType::ADD_LEARNER, "", "");
     add_learner.config_member =
             PeerMember{"node-10", ReplicaID{101, 7, 10}, Endpoint{"127.0.0.10", 5010}};
     add_learner.config_replica_id = add_learner.config_member.replica_id;
 
-    LogEntry promote_voter = make_entry(3, 11, WriteOpType::PROMOTE_VOTER, "", "");
+    LogEntry promote_voter = make_entry_(3, 11, WriteOpType::PROMOTE_VOTER, "", "");
     promote_voter.config_replica_id = ReplicaID{101, 7, 10};
 
-    LogEntry remove_member = make_entry(3, 12, WriteOpType::REMOVE_MEMBER, "", "");
+    LogEntry remove_member = make_entry_(3, 12, WriteOpType::REMOVE_MEMBER, "", "");
     remove_member.config_replica_id = ReplicaID{101, 7, 10};
 
     const std::vector<LogEntry> expected = {add_learner, promote_voter, remove_member};
@@ -215,7 +215,7 @@ TEST_F(PersistEngineTest, LoadSnapshotMetaWithoutLoadingKvs) {
 
     KvStateMachine state_machine(EngineType::MAP);
     ASSERT_TRUE(
-        state_machine.apply(make_entry(4, 12, WriteOpType::NONE, "", "")).ok());
+        state_machine.apply(make_entry_(4, 12, WriteOpType::NONE, "", "")).ok());
     status = test::write_state_machine_snapshot(engine.snapshot(), state_machine);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
@@ -243,8 +243,8 @@ TEST_F(PersistEngineTest, SnapshotPersistsRaftMembersBeforeKvs) {
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
     KvStateMachine state_machine(EngineType::MAP);
-    ASSERT_TRUE(state_machine.apply(make_entry(5, 20, WriteOpType::PUT, "member-k1", "v1")).ok());
-    ASSERT_TRUE(state_machine.apply(make_entry(5, 21, WriteOpType::PUT, "member-k2", "v2")).ok());
+    ASSERT_TRUE(state_machine.apply(make_entry_(5, 20, WriteOpType::PUT, "member-k1", "v1")).ok());
+    ASSERT_TRUE(state_machine.apply(make_entry_(5, 21, WriteOpType::PUT, "member-k2", "v2")).ok());
 
     const std::vector<RaftMember> members = {
             RaftMember{PeerMember{"node-20", ReplicaID{101, 7, 20}, Endpoint{"127.0.0.20", 5020}},
@@ -278,7 +278,7 @@ TEST_F(PersistEngineTest, OpenSnapshotReaderInitializesHeaderAndRecords) {
     ASSERT_TRUE(engine.init().ok());
 
     KvStateMachine state_machine(EngineType::MAP);
-    LogEntry entry = make_entry(5, 20, WriteOpType::PUT, "reader-key", "reader-value");
+    LogEntry entry = make_entry_(5, 20, WriteOpType::PUT, "reader-key", "reader-value");
     entry.request_id = "reader-request";
     ASSERT_TRUE(state_machine.apply(entry).ok());
     const std::vector<RaftMember> members = {
@@ -324,7 +324,7 @@ TEST_F(PersistEngineTest, OpenMissingSnapshotClearsPreviousReader) {
     PersistEngine engine = make_engine();
     ASSERT_TRUE(engine.init().ok());
     KvStateMachine state_machine(EngineType::MAP);
-    ASSERT_TRUE(state_machine.apply(make_entry(1, 1, WriteOpType::PUT, "key", "value")).ok());
+    ASSERT_TRUE(state_machine.apply(make_entry_(1, 1, WriteOpType::PUT, "key", "value")).ok());
     ASSERT_TRUE(test::write_state_machine_snapshot(engine.snapshot(), state_machine).ok());
 
     std::unique_ptr<SnapshotFileReader> reader;
@@ -346,10 +346,10 @@ TEST_F(PersistEngineTest, RewriteWalKeepsEntriesAfterSnapshotIndex) {
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
     const std::vector<LogEntry> entries = {
-            make_entry(1, 1, WriteOpType::PUT, "k1", "v1"),
-            make_entry(1, 2, WriteOpType::PUT, "k2", "v2"),
-            make_entry(2, 3, WriteOpType::DEL, "k1", ""),
-            make_entry(2, 4, WriteOpType::PUT, "k3", "v3"),
+            make_entry_(1, 1, WriteOpType::PUT, "k1", "v1"),
+            make_entry_(1, 2, WriteOpType::PUT, "k2", "v2"),
+            make_entry_(2, 3, WriteOpType::DEL, "k1", ""),
+            make_entry_(2, 4, WriteOpType::PUT, "k3", "v3"),
     };
 
     status = engine.wal().append_batch(entries);
@@ -379,17 +379,17 @@ TEST_F(PersistEngineTest, WriteSnapshotAndRewriteWalPersistsSnapshotAndShrinksWa
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
     const std::vector<LogEntry> entries = {
-            make_entry(3, 11, WriteOpType::PUT, "a", "1"),
-            make_entry(3, 12, WriteOpType::PUT, "b", "2"),
-            make_entry(4, 13, WriteOpType::PUT, "c", "3"),
+            make_entry_(3, 11, WriteOpType::PUT, "a", "1"),
+            make_entry_(3, 12, WriteOpType::PUT, "b", "2"),
+            make_entry_(4, 13, WriteOpType::PUT, "c", "3"),
     };
     status = engine.wal().append_batch(entries);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
     // Build a state machine that represents the snapshot state at index=12.
     KvStateMachine state_machine(EngineType::MAP);
-    ASSERT_TRUE(state_machine.apply(make_entry(3, 11, WriteOpType::PUT, "a", "1")).ok());
-    ASSERT_TRUE(state_machine.apply(make_entry(3, 12, WriteOpType::PUT, "b", "2")).ok());
+    ASSERT_TRUE(state_machine.apply(make_entry_(3, 11, WriteOpType::PUT, "a", "1")).ok());
+    ASSERT_TRUE(state_machine.apply(make_entry_(3, 12, WriteOpType::PUT, "b", "2")).ok());
 
     status = test::write_state_machine_snapshot(engine.snapshot(), state_machine);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
@@ -424,12 +424,12 @@ TEST_F(PersistEngineTest, RecoverLoadsSnapshotMetaAndWalTogether) {
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
     const std::vector<LogEntry> wal_entries = {
-            make_entry(4, 14, WriteOpType::PUT, "hot", "cold"),
-            make_entry(4, 15, WriteOpType::DEL, "trash", ""),
+            make_entry_(4, 14, WriteOpType::PUT, "hot", "cold"),
+            make_entry_(4, 15, WriteOpType::DEL, "trash", ""),
     };
     KvStateMachine state_machine(EngineType::MAP);
-    ASSERT_TRUE(state_machine.apply(make_entry(4, 12, WriteOpType::PUT, "alpha", "1")).ok());
-    ASSERT_TRUE(state_machine.apply(make_entry(4, 13, WriteOpType::PUT, "beta", "2")).ok());
+    ASSERT_TRUE(state_machine.apply(make_entry_(4, 12, WriteOpType::PUT, "alpha", "1")).ok());
+    ASSERT_TRUE(state_machine.apply(make_entry_(4, 13, WriteOpType::PUT, "beta", "2")).ok());
     const RaftMeta meta{11, ReplicaID{101, 7, 0}};
 
     status = engine.wal().append_batch(wal_entries);
@@ -469,8 +469,8 @@ TEST_F(PersistEngineTest, RecoverLoadsSnapshotMetaAndWalTogether) {
 // 检测关于recover的场景下: 对于一个正常的信息是否可以判断recover正确
 TEST_F(PersistEngineTest, RecoverLoadsCompleteWalWithoutRepair) {
     const std::vector<LogEntry> entries = {
-            make_entry(1, 1, WriteOpType::PUT, "normal-1", "v1"),
-            make_entry(1, 2, WriteOpType::PUT, "normal-2", "v2"),
+            make_entry_(1, 1, WriteOpType::PUT, "normal-1", "v1"),
+            make_entry_(1, 2, WriteOpType::PUT, "normal-2", "v2"),
     };
     {
         PersistEngine engine = make_engine();
@@ -483,7 +483,7 @@ TEST_F(PersistEngineTest, RecoverLoadsCompleteWalWithoutRepair) {
         status = engine.close();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     }
-    const uintmax_t wal_size_before = fs::file_size(wal_path());
+    const uintmax_t wal_size_before = fs::file_size(wal_path_());
 
     PersistEngine recovered_engine = make_engine();
     Status status = recovered_engine.init();
@@ -494,14 +494,14 @@ TEST_F(PersistEngineTest, RecoverLoadsCompleteWalWithoutRepair) {
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     EXPECT_FALSE(result.need_recover);
     EXPECT_EQ(result.wal_entries, entries);
-    EXPECT_EQ(fs::file_size(wal_path()), wal_size_before);
+    EXPECT_EQ(fs::file_size(wal_path_()), wal_size_before);
 }
 
 // 写2条entry后追加半条partial record，recover应保留可信前缀并进入recovering
 TEST_F(PersistEngineTest, RecoverTruncatesUncommittedPartialWalTail) {
     const std::vector<LogEntry> entries = {
-            make_entry(1, 1, WriteOpType::PUT, "tail-1", "v1"),
-            make_entry(1, 2, WriteOpType::PUT, "tail-2", "v2"),
+            make_entry_(1, 1, WriteOpType::PUT, "tail-1", "v1"),
+            make_entry_(1, 2, WriteOpType::PUT, "tail-2", "v2"),
     };
     {
         PersistEngine engine = make_engine();
@@ -514,11 +514,11 @@ TEST_F(PersistEngineTest, RecoverTruncatesUncommittedPartialWalTail) {
         status = engine.close();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     }
-    const uintmax_t valid_wal_size = fs::file_size(wal_path());
-    std::vector<uint8_t> partial = encode_wal_record(make_entry(1, 3, WriteOpType::PUT, "tail-3", "v3"));
+    const uintmax_t valid_wal_size = fs::file_size(wal_path_());
+    std::vector<uint8_t> partial = encode_wal_record_(make_entry_(1, 3, WriteOpType::PUT, "tail-3", "v3"));
     partial.resize(sizeof(int32_t) + sizeof(uint32_t) + 3);
-    append_raw_bytes(wal_path(), partial);
-    ASSERT_GT(fs::file_size(wal_path()), valid_wal_size);
+    append_raw_bytes_(wal_path_(), partial);
+    ASSERT_GT(fs::file_size(wal_path_()), valid_wal_size);
 
     PersistEngine recovered_engine = make_engine();
     Status status = recovered_engine.init();
@@ -529,7 +529,7 @@ TEST_F(PersistEngineTest, RecoverTruncatesUncommittedPartialWalTail) {
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     EXPECT_TRUE(result.need_recover);
     EXPECT_EQ(result.wal_entries, entries);
-    EXPECT_EQ(fs::file_size(wal_path()), valid_wal_size);
+    EXPECT_EQ(fs::file_size(wal_path_()), valid_wal_size);
 
     std::vector<LogEntry> reread;
     status = recovered_engine.wal().read_batch(reread);
@@ -539,7 +539,7 @@ TEST_F(PersistEngineTest, RecoverTruncatesUncommittedPartialWalTail) {
 
 // 写1条entry后追加1条CRC错误entry，recover应保留可信前缀并进入recovering
 TEST_F(PersistEngineTest, RecoverTruncatesUncommittedCrcMismatch) {
-    const LogEntry committed = make_entry(1, 1, WriteOpType::PUT, "crc-1", "v1");
+    const LogEntry committed = make_entry_(1, 1, WriteOpType::PUT, "crc-1", "v1");
     {
         PersistEngine engine = make_engine();
         Status status = engine.init();
@@ -551,8 +551,8 @@ TEST_F(PersistEngineTest, RecoverTruncatesUncommittedCrcMismatch) {
         status = engine.close();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     }
-    const uintmax_t valid_wal_size = fs::file_size(wal_path());
-    append_raw_bytes(wal_path(), encode_wal_record_with_bad_crc(make_entry(1, 2, WriteOpType::PUT, "crc-2", "v2")));
+    const uintmax_t valid_wal_size = fs::file_size(wal_path_());
+    append_raw_bytes_(wal_path_(), encode_wal_record_with_bad_crc_(make_entry_(1, 2, WriteOpType::PUT, "crc-2", "v2")));
 
     PersistEngine recovered_engine = make_engine();
     Status status = recovered_engine.init();
@@ -563,15 +563,15 @@ TEST_F(PersistEngineTest, RecoverTruncatesUncommittedCrcMismatch) {
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     EXPECT_TRUE(result.need_recover);
     EXPECT_EQ(result.wal_entries, std::vector<LogEntry>{committed});
-    EXPECT_EQ(fs::file_size(wal_path()), valid_wal_size);
+    EXPECT_EQ(fs::file_size(wal_path_()), valid_wal_size);
 }
 
 // WAL在index=2处CRC损坏，recover应保留损坏前的可信前缀并进入recovering
 TEST_F(PersistEngineTest, RecoverTruncatesCommittedCorruptionForRaftCatchUp) {
-    const LogEntry entry1 = make_entry(1, 1, WriteOpType::PUT, "committed-1", "v1");
+    const LogEntry entry1 = make_entry_(1, 1, WriteOpType::PUT, "committed-1", "v1");
     const std::vector<uint8_t> bad_entry2 =
-            encode_wal_record_with_bad_crc(make_entry(1, 2, WriteOpType::PUT, "committed-2", "v2"));
-    const std::vector<uint8_t> entry3 = encode_wal_record(make_entry(1, 3, WriteOpType::PUT, "committed-3", "v3"));
+            encode_wal_record_with_bad_crc_(make_entry_(1, 2, WriteOpType::PUT, "committed-2", "v2"));
+    const std::vector<uint8_t> entry3 = encode_wal_record_(make_entry_(1, 3, WriteOpType::PUT, "committed-3", "v3"));
     {
         PersistEngine engine = make_engine();
         Status status = engine.init();
@@ -583,9 +583,9 @@ TEST_F(PersistEngineTest, RecoverTruncatesCommittedCorruptionForRaftCatchUp) {
         status = engine.close();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     }
-    append_raw_bytes(wal_path(), bad_entry2);
-    append_raw_bytes(wal_path(), entry3);
-    const uintmax_t first_record_size = fs::file_size(wal_path()) - bad_entry2.size() - entry3.size();
+    append_raw_bytes_(wal_path_(), bad_entry2);
+    append_raw_bytes_(wal_path_(), entry3);
+    const uintmax_t first_record_size = fs::file_size(wal_path_()) - bad_entry2.size() - entry3.size();
 
     PersistEngine recovered_engine = make_engine();
     Status status = recovered_engine.init();
@@ -597,7 +597,7 @@ TEST_F(PersistEngineTest, RecoverTruncatesCommittedCorruptionForRaftCatchUp) {
     EXPECT_TRUE(result.need_recover);
     ASSERT_EQ(result.wal_entries.size(), 1U);
     EXPECT_EQ(result.wal_entries[0], entry1);
-    EXPECT_EQ(fs::file_size(wal_path()), first_record_size);
+    EXPECT_EQ(fs::file_size(wal_path_()), first_record_size);
 
     std::vector<LogEntry> reread;
     status = recovered_engine.wal().read_batch(reread);
@@ -608,9 +608,9 @@ TEST_F(PersistEngineTest, RecoverTruncatesCommittedCorruptionForRaftCatchUp) {
 // 第一次recover修复损坏WAL后，第二次recover看到的是已修复的可信WAL。
 // 当前设计不持久化recovering marker，因此第二次recover不会继续返回need_recover。
 TEST_F(PersistEngineTest, RecoverContinuesCatchUpAfterCrashDuringRecovering) {
-    const LogEntry entry1 = make_entry(1, 1, WriteOpType::PUT, "recovering-crash-1", "v1");
+    const LogEntry entry1 = make_entry_(1, 1, WriteOpType::PUT, "recovering-crash-1", "v1");
     const std::vector<uint8_t> bad_entry2 =
-            encode_wal_record_with_bad_crc(make_entry(1, 2, WriteOpType::PUT, "recovering-crash-2", "v2"));
+            encode_wal_record_with_bad_crc_(make_entry_(1, 2, WriteOpType::PUT, "recovering-crash-2", "v2"));
     {
         PersistEngine engine = make_engine();
         Status status = engine.init();
@@ -622,8 +622,8 @@ TEST_F(PersistEngineTest, RecoverContinuesCatchUpAfterCrashDuringRecovering) {
         status = engine.close();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     }
-    append_raw_bytes(wal_path(), bad_entry2);
-    const uintmax_t first_record_size = fs::file_size(wal_path()) - bad_entry2.size();
+    append_raw_bytes_(wal_path_(), bad_entry2);
+    const uintmax_t first_record_size = fs::file_size(wal_path_()) - bad_entry2.size();
 
     {
         PersistEngine first_recover = make_engine();
@@ -633,7 +633,7 @@ TEST_F(PersistEngineTest, RecoverContinuesCatchUpAfterCrashDuringRecovering) {
         status = first_recover.recover(result);
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
         EXPECT_TRUE(result.need_recover);
-        EXPECT_EQ(fs::file_size(wal_path()), first_record_size);
+        EXPECT_EQ(fs::file_size(wal_path_()), first_record_size);
         status = first_recover.close();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     }
@@ -646,12 +646,12 @@ TEST_F(PersistEngineTest, RecoverContinuesCatchUpAfterCrashDuringRecovering) {
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     EXPECT_FALSE(result.need_recover);
     EXPECT_EQ(result.wal_entries, std::vector<LogEntry>{entry1});
-    EXPECT_EQ(fs::file_size(wal_path()), first_record_size);
+    EXPECT_EQ(fs::file_size(wal_path_()), first_record_size);
 }
 
 // 写1条entry后追加非法data_len(-1)，recover应保留可信前缀并进入recovering
 TEST_F(PersistEngineTest, RecoverHandlesInvalidWalDataLenByCommitIndex) {
-    const LogEntry committed = make_entry(1, 1, WriteOpType::PUT, "len-1", "v1");
+    const LogEntry committed = make_entry_(1, 1, WriteOpType::PUT, "len-1", "v1");
     {
         PersistEngine engine = make_engine();
         Status status = engine.init();
@@ -663,10 +663,10 @@ TEST_F(PersistEngineTest, RecoverHandlesInvalidWalDataLenByCommitIndex) {
         status = engine.close();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     }
-    const uintmax_t valid_wal_size = fs::file_size(wal_path());
+    const uintmax_t valid_wal_size = fs::file_size(wal_path_());
     std::vector<uint8_t> invalid_len;
-    append_raw_value<int32_t>(invalid_len, -1);
-    append_raw_bytes(wal_path(), invalid_len);
+    append_raw_value_<int32_t>(invalid_len, -1);
+    append_raw_bytes_(wal_path_(), invalid_len);
 
     PersistEngine recovered_engine = make_engine();
     Status status = recovered_engine.init();
@@ -677,7 +677,7 @@ TEST_F(PersistEngineTest, RecoverHandlesInvalidWalDataLenByCommitIndex) {
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     EXPECT_TRUE(result.need_recover);
     EXPECT_EQ(result.wal_entries, std::vector<LogEntry>{committed});
-    EXPECT_EQ(fs::file_size(wal_path()), valid_wal_size);
+    EXPECT_EQ(fs::file_size(wal_path_()), valid_wal_size);
 }
 
 TEST_F(PersistEngineTest, RecoverSnapshotAndWalAfterWriteSnapshot) {
@@ -687,10 +687,10 @@ TEST_F(PersistEngineTest, RecoverSnapshotAndWalAfterWriteSnapshot) {
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
     const std::vector<LogEntry> entries = {
-            make_entry(1, 1, WriteOpType::PUT, "k1", "v1"),
-            make_entry(1, 2, WriteOpType::PUT, "k2", "v2"),
-            make_entry(2, 3, WriteOpType::DEL, "k1", ""),
-            make_entry(2, 4, WriteOpType::PUT, "k3", "v3"),
+            make_entry_(1, 1, WriteOpType::PUT, "k1", "v1"),
+            make_entry_(1, 2, WriteOpType::PUT, "k2", "v2"),
+            make_entry_(2, 3, WriteOpType::DEL, "k1", ""),
+            make_entry_(2, 4, WriteOpType::PUT, "k3", "v3"),
     };
 
     status = engine.wal().append_batch(entries);
@@ -733,8 +733,8 @@ TEST_F(PersistEngineTest, RecoverSnapshotAndWalAfterWriteSnapshot) {
 // TODO check
 TEST_F(PersistEngineTest, RecoverRewritesWalWhenSnapshotPrefixAndCorruptionCoexist) {
     const std::vector<LogEntry> entries = {
-            make_entry(1, 1, WriteOpType::PUT, "snap-1", "v1"),
-            make_entry(1, 2, WriteOpType::PUT, "snap-2", "v2"),
+            make_entry_(1, 1, WriteOpType::PUT, "snap-1", "v1"),
+            make_entry_(1, 2, WriteOpType::PUT, "snap-2", "v2"),
     };
 
     {
@@ -754,9 +754,9 @@ TEST_F(PersistEngineTest, RecoverRewritesWalWhenSnapshotPrefixAndCorruptionCoexi
         ASSERT_TRUE(engine.close().ok());
     }
 
-    append_raw_bytes(wal_path(), encode_wal_record(entries[0]));
-    append_raw_bytes(wal_path(), encode_wal_record(entries[1]));
-    append_raw_bytes(wal_path(), encode_wal_record_with_bad_crc(make_entry(1, 3, WriteOpType::PUT, "bad", "bad")));
+    append_raw_bytes_(wal_path_(), encode_wal_record_(entries[0]));
+    append_raw_bytes_(wal_path_(), encode_wal_record_(entries[1]));
+    append_raw_bytes_(wal_path_(), encode_wal_record_with_bad_crc_(make_entry_(1, 3, WriteOpType::PUT, "bad", "bad")));
 
     PersistEngine recovered = make_engine();
     Status status = recovered.init();

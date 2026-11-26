@@ -21,7 +21,7 @@ public:
                             std::vector<ShardRoute>* out_routes) const;
 
 protected:
-    static Status validate_writable_route(const ShardRoute& route);
+    static Status validate_writable_route_(const ShardRoute& route);
 
     MetaStore* store_{nullptr};
     RouteReconciler reconciler_;

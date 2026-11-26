@@ -137,7 +137,7 @@ NodeService::NodeService(MetaStore* store) : store_(store), reconciler_(store) {
 NodeService::NodeService(MetaStore* store, int64_t start_ts_ms)
         : store_(store), reconciler_(store, start_ts_ms) {}
 
-Status NodeService::reconcile_all() { return reconciler_.run(); }
+Status NodeService::reconcile_all() { return reconciler_.run_(); }
 
 Status NodeService::register_node(const RegisterNodeParam& param) {
     RETURN_IF_INVALID_PARAM(param)
@@ -179,9 +179,9 @@ Status NodeService::heartbeat(const HeartBeatParam& param) {
     RETURN_IF_NULLPTR(store_, "store is nullptr")
 
     Status status = store_->write_with([&](MetaStoreTxn& txn) -> Status {
-        RETURN_IF_INVALID_STATUS(update_node_heartbeat(txn, param))
-        RETURN_IF_INVALID_STATUS(apply_reported_replicas(txn, param))
-        RETURN_IF_INVALID_STATUS(mark_no_exist_replicas(txn, param))
+        RETURN_IF_INVALID_STATUS(update_node_heartbeat_(txn, param))
+        RETURN_IF_INVALID_STATUS(apply_reported_replicas_(txn, param))
+        RETURN_IF_INVALID_STATUS(mark_no_exist_replicas_(txn, param))
         return Status::OK();
     });
     RETURN_IF_INVALID_STATUS(status)
@@ -193,7 +193,7 @@ Status NodeService::heartbeat(const HeartBeatParam& param) {
     return Status::OK();
 }
 
-Status NodeService::update_node_heartbeat(MetaStoreTxn& txn, const HeartBeatParam& param) {
+Status NodeService::update_node_heartbeat_(MetaStoreTxn& txn, const HeartBeatParam& param) {
     NodeOr node;
     RETURN_IF_INVALID_STATUS(txn.get_node(param.node_id, node))
     RETURN_IF_INVALID_CONDITION(!node.is_empty(), "node not found")
@@ -213,7 +213,7 @@ Status NodeService::update_node_heartbeat(MetaStoreTxn& txn, const HeartBeatPara
     return txn.put_node(*node);
 }
 
-Status NodeService::apply_reported_replicas(MetaStoreTxn& txn, const HeartBeatParam& param) {
+Status NodeService::apply_reported_replicas_(MetaStoreTxn& txn, const HeartBeatParam& param) {
     for (const HeartBeatReplicaInfo& info : param.replica_list) {
         ReplicaID key = info.replica_id;
         ReplicaOr replica;
@@ -261,7 +261,7 @@ Status NodeService::apply_reported_replicas(MetaStoreTxn& txn, const HeartBeatPa
 // 收到某个node的heartbeat后，如果这个node被分配的replica处于ABSENT+
 // DELETING，但这次heartbeat没上报它，就说明storage已经删掉了，把它标成
 // DELETED
-Status NodeService::mark_no_exist_replicas(MetaStoreTxn& txn, const HeartBeatParam& param) {
+Status NodeService::mark_no_exist_replicas_(MetaStoreTxn& txn, const HeartBeatParam& param) {
     std::unordered_set<ReplicaID, ReplicaIDHash> reported_replica_ids;
     reported_replica_ids.reserve(param.replica_list.size());
     for (const HeartBeatReplicaInfo& info : param.replica_list) {

@@ -12,7 +12,7 @@ namespace adviskv::meta {
 
 DdlService::DdlService(MetaStore* store) : store_(store), reconciler_(store) {}
 
-Status DdlService::reconcile_all() { return reconciler_.run(); }
+Status DdlService::reconcile_all() { return reconciler_.run_(); }
 
 Status DdlService::create_db(const CreateDBParam& param, Database* db) {
     RETURN_IF_INVALID_PARAM(param)

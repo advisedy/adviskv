@@ -17,7 +17,7 @@ namespace adviskv::meta {
 
 TableReconciler::TableReconciler(MetaStore* store) : store_(store) {}
 
-Status TableReconciler::run() {
+Status TableReconciler::run_() {
     if (store_ == nullptr) {
         Status status{StatusCode::INVALID_ARGUMENT, "store is nullptr"};
         LOG_ERROR("[TableReconciler] reconcile skipped, msg={}", status.msg());
@@ -30,7 +30,7 @@ Status TableReconciler::run() {
         return status;
     }
     for (Table& table : tables) {
-        Status status = reconcile_table(table);
+        Status status = reconcile_table_(table);
         if (status.fail()) {
             LOG_WARN("[TableReconciler] reconcile table failed, table_id={}, msg={}", table.table_id, status.msg());
         }
@@ -38,7 +38,7 @@ Status TableReconciler::run() {
     return Status::OK();
 }
 
-Status TableReconciler::reconcile_table(Table& table) {
+Status TableReconciler::reconcile_table_(Table& table) {
     if (is_absent(table.state.phase) && table.state.phase == TablePhase::DELETED) {
         return Status::OK();
     } else if (!is_absent(table.state.phase) && table.state.phase == TablePhase::READY) {
@@ -50,7 +50,7 @@ Status TableReconciler::reconcile_table(Table& table) {
             table.spec.name, table.table_id, (int32)table.state.phase);
 
     if (is_absent(table.state.phase)) {
-        Status status = finalize_absent_table(table);
+        Status status = finalize_absent_table_(table);
         if (status.ok() and table.state.phase == TablePhase::DELETED) {
             LOG_INFO(
                     "[TableReconciler] table delete finish, phase is deleted. "
@@ -62,7 +62,7 @@ Status TableReconciler::reconcile_table(Table& table) {
     }
     switch (table.state.phase) {
         case TablePhase::CREATING: {
-            Status status = finalize_creating_table(table);
+            Status status = finalize_creating_table_(table);
             if (status.ok() and table.state.phase == TablePhase::READY) {
                 LOG_INFO(
                         "[TableReconciler] table create finish, phase is ready. "
@@ -72,7 +72,7 @@ Status TableReconciler::reconcile_table(Table& table) {
             return status;
         }
         case TablePhase::RESIZING: {
-            Status status = finalize_resizing_table(table);
+            Status status = finalize_resizing_table_(table);
             if (status.ok() and table.state.phase == TablePhase::READY) {
                 LOG_INFO(
                         "[TableReconciler] table resize finish, phase is ready. "
@@ -90,15 +90,15 @@ Status TableReconciler::reconcile_table(Table& table) {
     }
 }
 
-Status TableReconciler::finalize_creating_table(Table& table) {
-    return finalize_table_until_ready(table, TablePhase::CREATING);
+Status TableReconciler::finalize_creating_table_(Table& table) {
+    return finalize_table_until_ready_(table, TablePhase::CREATING);
 }
 
-Status TableReconciler::finalize_resizing_table(Table& table) {
-    return finalize_table_until_ready(table, TablePhase::RESIZING);
+Status TableReconciler::finalize_resizing_table_(Table& table) {
+    return finalize_table_until_ready_(table, TablePhase::RESIZING);
 }
 
-Status TableReconciler::finalize_table_until_ready(Table& table, TablePhase waiting_phase) {
+Status TableReconciler::finalize_table_until_ready_(Table& table, TablePhase waiting_phase) {
     return store_->write_with([&](MetaStoreTxn& txn) -> Status {
         TableOr current;
         RETURN_IF_INVALID_STATUS(txn.get_table(table.table_id, current));
@@ -116,7 +116,7 @@ Status TableReconciler::finalize_table_until_ready(Table& table, TablePhase wait
         }
 
         bool all_shards_ready_flag{false};
-        RETURN_IF_INVALID_STATUS(ensure_all_shards_ok(txn, current.value(), all_shards_ready_flag))
+        RETURN_IF_INVALID_STATUS(ensure_all_shards_ok_(txn, current.value(), all_shards_ready_flag))
 
         current->state.phase = all_shards_ready_flag ? TablePhase::READY : waiting_phase;
         if (all_shards_ready_flag) {
@@ -128,7 +128,7 @@ Status TableReconciler::finalize_table_until_ready(Table& table, TablePhase wait
     });
 }
 
-Status TableReconciler::ensure_all_shards_ok(MetaStoreTxn& txn, Table& table, bool& all_shards_ok) {
+Status TableReconciler::ensure_all_shards_ok_(MetaStoreTxn& txn, Table& table, bool& all_shards_ok) {
     all_shards_ok = true;
     RETURN_IF_INVALID_STATUS(check_shard_ranges_is_valid(table.shard_count(), table.spec.shard_ranges))
     for (const auto& range : table.spec.shard_ranges) {
@@ -230,7 +230,7 @@ Status TableReconciler::ensure_all_shards_ok(MetaStoreTxn& txn, Table& table, bo
     return Status::OK();
 }
 
-Status TableReconciler::finalize_absent_table(Table& table) {
+Status TableReconciler::finalize_absent_table_(Table& table) {
     return store_->write_with([&](MetaStoreTxn& txn) -> Status {
         TableOr current;
         RETURN_IF_INVALID_STATUS(txn.get_table(table.table_id, current))
@@ -243,7 +243,7 @@ Status TableReconciler::finalize_absent_table(Table& table) {
         }
 
         bool all_shards_deleted{false};
-        RETURN_IF_INVALID_STATUS(ensure_all_shards_deleted(txn, current.value(), all_shards_deleted))
+        RETURN_IF_INVALID_STATUS(ensure_all_shards_deleted_(txn, current.value(), all_shards_deleted))
 
         if (!all_shards_deleted) {
             current->state.phase = TablePhase::DELETING;
@@ -260,7 +260,7 @@ Status TableReconciler::finalize_absent_table(Table& table) {
     });
 }
 
-Status TableReconciler::ensure_all_shards_deleted(MetaStoreTxn& txn, Table& table, bool& all_shards_deleted) {
+Status TableReconciler::ensure_all_shards_deleted_(MetaStoreTxn& txn, Table& table, bool& all_shards_deleted) {
     all_shards_deleted = true;
     for (const auto& range : table.spec.shard_ranges) {
         ShardIndex shard_index = range.shard_index;

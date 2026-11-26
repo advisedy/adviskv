@@ -10,13 +10,13 @@ class StableHash64 {
 public:
     void append(std::string_view data) {
         for (unsigned char ch : data) {
-            append_byte(ch);
+            append_byte_(ch);
         }
     }
 
     void append_uint64(uint64 value) {
         for (int shift = 0; shift < 64; shift += 8) {
-            append_byte(static_cast<uint8>(value >> shift));
+            append_byte_(static_cast<uint8>(value >> shift));
         }
     }
 
@@ -40,7 +40,7 @@ private:
     static constexpr uint64 K_STABLE_HASH_MIX_MULTIPLIER_1 = 0xff51afd7ed558ccdULL;
     static constexpr uint64 K_STABLE_HASH_MIX_MULTIPLIER_2 = 0xc4ceb9fe1a85ec53ULL;
 
-    void append_byte(uint8 byte) {
+    void append_byte_(uint8 byte) {
         hash_ ^= static_cast<uint64>(byte);
         hash_ *= K_FNV1A64_PRIME;
     }

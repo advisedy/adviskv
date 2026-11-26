@@ -33,7 +33,7 @@ private:
     friend class SnapshotStore;
 
     explicit SnapshotFileReader(File&& file) : file_(std::move(file)) {}
-    Status initialize();
+    Status initialize_();
 
     File file_;
     SnapshotHeader header_;
@@ -62,7 +62,7 @@ private:
     static Status write_snapshot_to_file(const File& file, const SnapshotData& snapshot,
                                          const std::vector<RaftMember>& members);
 
-    static Status publish_tmp_snapshot(const std::string& tmp_path, const std::string& snapshot_path,
+    static Status publish_tmp_snapshot_(const std::string& tmp_path, const std::string& snapshot_path,
                                        const std::string& dir_path);
 
     std::string snapshot_path_;

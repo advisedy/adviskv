@@ -20,9 +20,9 @@ public:
         core.replication_.set_next_index_for_test(target, index);
     }
 
-    static void become_candidate(RaftCore& core, RaftEffects& effects) { core.become_candidate(effects); }
+    static void become_candidate(RaftCore& core, RaftEffects& effects) { core.become_candidate_(effects); }
 
-    static void become_pre_candidate(RaftCore& core, RaftEffects& effects) { core.become_pre_candidate(effects); }
+    static void become_pre_candidate(RaftCore& core, RaftEffects& effects) { core.become_pre_candidate_(effects); }
 
     static bool is_pre_candidate(const RaftCore& core) { return core.election_.is_pre_candidate(); }
 

@@ -15,8 +15,8 @@ private:
 
     explicit RouteReconciler(MetaStore* store);
 
-    Status run();
-    Status check_shard_route(const Table& table, ShardIndex shard_index);
+    Status run_();
+    Status check_shard_route_(const Table& table, ShardIndex shard_index);
 
     MetaStore* store_{nullptr};
 };

@@ -28,9 +28,9 @@ protected:
         fs::remove_all(base_dir_, ec);
     }
 
-    fs::path meta_path() const { return adviskv::meta_file(base_dir_); }
+    fs::path meta_path_() const { return adviskv::meta_file(base_dir_); }
 
-    static MetaPersistedRecord make_minimal_record() {
+    static MetaPersistedRecord make_minimal_record_() {
         MetaPersistedRecord record;
         record.next_db_id = 2;
         record.next_table_id = 102;
@@ -62,7 +62,7 @@ protected:
         return record;
     }
 
-    static MetaPersistedRecord make_record() {
+    static MetaPersistedRecord make_record_() {
         MetaPersistedRecord record;
         record.next_db_id = 3;
         record.next_table_id = 203;
@@ -115,7 +115,7 @@ protected:
         return record;
     }
 
-    static void expect_record_equal(const MetaPersistedRecord& actual, const MetaPersistedRecord& expected) {
+    static void expect_record_equal_(const MetaPersistedRecord& actual, const MetaPersistedRecord& expected) {
         EXPECT_EQ(actual.next_db_id, expected.next_db_id);
         EXPECT_EQ(actual.next_table_id, expected.next_table_id);
         ASSERT_EQ(actual.databases.size(), expected.databases.size());
@@ -195,7 +195,7 @@ TEST_F(MetaPersistEngineTest, InitSaveAndLoadRoundTrip) {
     Status status = engine.init();
     ASSERT_TRUE(status.ok());
 
-    MetaPersistedRecord record = make_record();
+    MetaPersistedRecord record = make_record_();
     status = engine.save_meta(record);
     ASSERT_TRUE(status.ok());
 
@@ -203,7 +203,7 @@ TEST_F(MetaPersistEngineTest, InitSaveAndLoadRoundTrip) {
     status = engine.load_meta(loaded);
     ASSERT_TRUE(status.ok());
 
-    expect_record_equal(loaded, record);
+    expect_record_equal_(loaded, record);
 }
 
 TEST_F(MetaPersistEngineTest, InitRejectsEmptyDataDir) {
@@ -221,7 +221,7 @@ TEST_F(MetaPersistEngineTest, LoadMissingMetaReturnsEmptyRecord) {
     Status status = engine.init();
     ASSERT_TRUE(status.ok());
 
-    MetaPersistedRecord loaded = make_record();
+    MetaPersistedRecord loaded = make_record_();
     status = engine.load_meta(loaded);
     ASSERT_TRUE(status.ok());
 
@@ -240,11 +240,11 @@ TEST_F(MetaPersistEngineTest, SaveAndLoadEmptyRecord) {
     status = engine.save_meta(record);
     ASSERT_TRUE(status.ok());
 
-    MetaPersistedRecord loaded = make_record();
+    MetaPersistedRecord loaded = make_record_();
     status = engine.load_meta(loaded);
     ASSERT_TRUE(status.ok());
 
-    expect_record_equal(loaded, record);
+    expect_record_equal_(loaded, record);
 }
 
 // 检测一下当save了多次之后，load出来的是最新save的数据
@@ -253,12 +253,12 @@ TEST_F(MetaPersistEngineTest, OverwriteSaveKeepsLatestRecord) {
     Status status = engine.init();
     ASSERT_TRUE(status.ok());
 
-    MetaPersistedRecord old = make_record();
+    MetaPersistedRecord old = make_record_();
     old.tables.front().spec.name = "old_orders";
     status = engine.save_meta(old);
     ASSERT_TRUE(status.ok());
 
-    MetaPersistedRecord latest = make_record();
+    MetaPersistedRecord latest = make_record_();
     status = engine.save_meta(latest);
     ASSERT_TRUE(status.ok());
 
@@ -266,14 +266,14 @@ TEST_F(MetaPersistEngineTest, OverwriteSaveKeepsLatestRecord) {
     status = engine.load_meta(loaded);
     ASSERT_TRUE(status.ok());
 
-    expect_record_equal(loaded, latest);
+    expect_record_equal_(loaded, latest);
 }
 
 // 检测没有 init 时进行 save 或 load 会返回明确的未初始化错误。
 TEST_F(MetaPersistEngineTest, SaveOrLoadWithoutInitReturnsNotInit) {
     MetaPersistEngine engine(base_dir_.string());
 
-    Status status = engine.save_meta(make_record());
+    Status status = engine.save_meta(make_record_());
     EXPECT_EQ(status.code(), StatusCode::NOT_INIT);
 
     MetaPersistedRecord loaded;
@@ -284,7 +284,7 @@ TEST_F(MetaPersistEngineTest, SaveOrLoadWithoutInitReturnsNotInit) {
 // 检测 load 一段错误数据时返回错误。
 TEST_F(MetaPersistEngineTest, LoadCorruptedMetaFails) {
     {
-        std::ofstream out(meta_path(), std::ios::binary);
+        std::ofstream out(meta_path_(), std::ios::binary);
         ASSERT_TRUE(out.is_open());
         out << "corrupted meta";
     }
@@ -300,7 +300,7 @@ TEST_F(MetaPersistEngineTest, LoadCorruptedMetaFails) {
 
 TEST_F(MetaPersistEngineTest, LoadEmptyFileFails) {
     {
-        std::ofstream out(meta_path(), std::ios::binary);
+        std::ofstream out(meta_path_(), std::ios::binary);
         ASSERT_TRUE(out.is_open());
     }
 
@@ -315,9 +315,9 @@ TEST_F(MetaPersistEngineTest, SaveWritesEnumNamesAsString) {
     {
         MetaPersistEngine engine(base_dir_.string());
         ASSERT_TRUE(engine.init().ok());
-        ASSERT_TRUE(engine.save_meta(make_record()).ok());
+        ASSERT_TRUE(engine.save_meta(make_record_()).ok());
     }
-    std::ifstream in(meta_path());
+    std::ifstream in(meta_path_());
     ASSERT_TRUE(in.is_open());
     std::string payload((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     EXPECT_NE(payload.find("\"phase\": \"DELETING\""), std::string::npos);
@@ -357,7 +357,7 @@ TEST_F(MetaPersistEngineTest, LoadIntEnumFails) {
   ]
 })";
     {
-        std::ofstream out(meta_path(), std::ios::binary);
+        std::ofstream out(meta_path_(), std::ios::binary);
         ASSERT_TRUE(out.is_open());
         out << int_payload;
     }
@@ -392,7 +392,7 @@ TEST_F(MetaPersistEngineTest, LoadUnknownEnumNameFails) {
   "replica_groups": []
 })";
     {
-        std::ofstream out(meta_path(), std::ios::binary);
+        std::ofstream out(meta_path_(), std::ios::binary);
         ASSERT_TRUE(out.is_open());
         out << unknown_name_payload;
     }
@@ -406,14 +406,14 @@ TEST_F(MetaPersistEngineTest, LoadUnknownEnumNameFails) {
 TEST_F(MetaPersistEngineTest, LoadRejectsStaleAllocator) {
     MetaPersistEngine engine(base_dir_.string());
     ASSERT_TRUE(engine.init().ok());
-    ASSERT_TRUE(engine.save_meta(make_minimal_record()).ok());
-    std::ifstream in(meta_path());
+    ASSERT_TRUE(engine.save_meta(make_minimal_record_()).ok());
+    std::ifstream in(meta_path_());
     std::string payload((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     const std::string from = "\"next_table_id\": 102";
     const auto pos = payload.find(from);
     ASSERT_NE(pos, std::string::npos);
     payload.replace(pos, from.size(), "\"next_table_id\": 0");
-    std::ofstream out(meta_path(), std::ios::binary | std::ios::trunc);
+    std::ofstream out(meta_path_(), std::ios::binary | std::ios::trunc);
     ASSERT_TRUE(out.is_open());
     out << payload;
     out.close();
@@ -422,7 +422,7 @@ TEST_F(MetaPersistEngineTest, LoadRejectsStaleAllocator) {
 }
 
 TEST_F(MetaPersistEngineTest, ReopenKeepsUnevenRangesAndSparseShardIds) {
-    auto record = make_minimal_record();
+    auto record = make_minimal_record_();
     record.tables.front().spec.shard_ranges = {{7, {0, 12345}}, {91, {12345, K_HASH_BUCKET_COUNT}}};
     {
         MetaPersistEngine engine(base_dir_.string());
@@ -433,11 +433,11 @@ TEST_F(MetaPersistEngineTest, ReopenKeepsUnevenRangesAndSparseShardIds) {
     ASSERT_TRUE(reopened.init().ok());
     MetaPersistedRecord loaded;
     ASSERT_TRUE(reopened.load_meta(loaded).ok());
-    expect_record_equal(loaded, record);
+    expect_record_equal_(loaded, record);
 }
 
 TEST_F(MetaPersistEngineTest, InvalidRangesCannotOverwriteValidMetadata) {
-    auto record = make_minimal_record();
+    auto record = make_minimal_record_();
     MetaPersistEngine engine(base_dir_.string());
     ASSERT_TRUE(engine.init().ok());
     ASSERT_TRUE(engine.save_meta(record).ok());
@@ -446,7 +446,7 @@ TEST_F(MetaPersistEngineTest, InvalidRangesCannotOverwriteValidMetadata) {
     EXPECT_TRUE(engine.save_meta(invalid).fail());
     MetaPersistedRecord loaded;
     ASSERT_TRUE(engine.load_meta(loaded).ok());
-    expect_record_equal(loaded, record);
+    expect_record_equal_(loaded, record);
 }
 
 TEST_F(MetaPersistEngineTest, PersistencePathsKeepExistingLayout) {

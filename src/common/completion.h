@@ -78,7 +78,7 @@ public:
     CompletionResult<T> wait() {
         std::unique_lock lock(mutex_);
         cv_.wait(lock, [this] { return state_ != CompletionState::Pending; });
-        return take_result();
+        return take_result_();
     }
 
     CompletionResult<T> wait_for(Milliseconds timeout, const Status& timeout_status) {
@@ -87,7 +87,7 @@ public:
             result_.emplace(CompletionResult<T>::fail(timeout_status));
             state_ = CompletionState::TimedOut;
         }
-        return take_result();
+        return take_result_();
     }
 
     bool needs_result() const {
@@ -103,7 +103,7 @@ public:
     }
 
 private:
-    CompletionResult<T> take_result() {
+    CompletionResult<T> take_result_() {
         assert(result_.has_value());
         CompletionResult<T> result = std::move(*result_);
         result_.reset();

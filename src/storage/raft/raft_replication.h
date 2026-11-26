@@ -45,8 +45,8 @@ private:
         LogIndex inflight_snapshot_index{0};
     };
 
-    const PeerProgress* find_progress(const ReplicaID& replica_id) const;
-    RaftMessageOr build_append_entries_message(const PeerMember& member, LogIndex next_index, Term current_term);
+    const PeerProgress* find_progress_(const ReplicaID& replica_id) const;
+    RaftMessageOr build_append_entries_message_(const PeerMember& member, LogIndex next_index, Term current_term);
 
     ReplicaID self_id_;
     const RaftMembership& membership_;

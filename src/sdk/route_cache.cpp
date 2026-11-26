@@ -61,7 +61,7 @@ void RouteCache::stop() {
 
 Status RouteCache::resolve_route(const Key& key, ShardRoute* route) {
     ADVISKV_METRICS_TIMER("sdk_route_cache_lookup");
-    Status status = lookup_cached_route(key, route);
+    Status status = lookup_cached_route_(key, route);
     if (status.ok()) {
         ADVISKV_METRICS_COUNTER("sdk_route_cache_hit");
     } else {
@@ -85,10 +85,10 @@ Status RouteCache::refresh(Milliseconds timeout) {
     }
 
     ADVISKV_METRICS_COUNTER("sdk_route_cache_refresh_table_routes_success");
-    return publish_table_routes(std::move(table_routes));
+    return publish_table_routes_(std::move(table_routes));
 }
 
-Status RouteCache::lookup_cached_route(const Key& key, ShardRoute* route) const {
+Status RouteCache::lookup_cached_route_(const Key& key, ShardRoute* route) const {
     RETURN_IF_NULLPTR(route, "route should not be nullptr")
 
     const auto snapshot = snapshot_.load();
@@ -110,7 +110,7 @@ Status RouteCache::lookup_cached_route(const Key& key, ShardRoute* route) const 
     return Status::OK();
 }
 
-Status RouteCache::publish_table_routes(TableRouteInfo table_routes) {
+Status RouteCache::publish_table_routes_(TableRouteInfo table_routes) {
     RETURN_IF_INVALID_STATUS(check_table_routes_is_valid(table_routes))
 
     auto next = std::make_shared<TableRouteSnapshot>();

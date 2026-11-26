@@ -70,7 +70,7 @@ void sleep_before_retry(SteadyClock::time_point deadline, Milliseconds* retry_de
 
 }  // namespace
 
-Milliseconds KVClient::remaining_rpc_timeout(SteadyClock::time_point deadline) const {
+Milliseconds KVClient::remaining_rpc_timeout_(SteadyClock::time_point deadline) const {
     Milliseconds remaining = std::chrono::duration_cast<Milliseconds>(deadline - SteadyClock::now());
     if (remaining <= Milliseconds::zero()) {
         return Milliseconds::zero();
@@ -78,7 +78,7 @@ Milliseconds KVClient::remaining_rpc_timeout(SteadyClock::time_point deadline) c
     return std::min(remaining, Milliseconds(conf_.rpc_timeout_ms));
 }
 
-std::string_view KVClient::operation_name(Operation operation) {
+std::string_view KVClient::operation_name_(Operation operation) {
     switch (operation) {
         case Operation::PUT:
             return "put";
@@ -92,11 +92,11 @@ std::string_view KVClient::operation_name(Operation operation) {
     return "unknown";
 }
 
-void KVClient::record_result(Operation operation, const Status& status) {
-    ADVISKV_METRICS_COUNTER(fmt::format("sdk_{}_{}", operation_name(operation), status.ok() ? "success" : "failure"));
+void KVClient::record_result_(Operation operation, const Status& status) {
+    ADVISKV_METRICS_COUNTER(fmt::format("sdk_{}_{}", operation_name_(operation), status.ok() ? "success" : "failure"));
 }
 
-Status KVClient::finalize_status(const RequestPolicy& policy, Status status, bool write_uncertain) {
+Status KVClient::finalize_status_(const RequestPolicy& policy, Status status, bool write_uncertain) {
     if (policy.is_write_request()) {
         if (status.code() == StatusCode::CONDITION_NOT_MET || status.code() == StatusCode::KEY_NOT_FOUND) {
             return status;
@@ -104,7 +104,7 @@ Status KVClient::finalize_status(const RequestPolicy& policy, Status status, boo
         if (!write_uncertain) {
             return status;
         }
-        ADVISKV_METRICS_COUNTER(fmt::format("sdk_{}_unknown_final", operation_name(policy.operation)));
+        ADVISKV_METRICS_COUNTER(fmt::format("sdk_{}_unknown_final", operation_name_(policy.operation)));
         return Status::UNKNOWN(
                 fmt::format("write outcome could not be confirmed within SDK retry budget; "
                             "retry the same request_id; a subsequent get is only an application-level check; "
@@ -121,7 +121,7 @@ Status KVClient::finalize_status(const RequestPolicy& policy, Status status, boo
 }
 
 template <typename Send, typename Refresh>
-Status KVClient::execute_with_retry(const RequestPolicy& policy, SteadyClock::time_point deadline, Send&& send,
+Status KVClient::execute_with_retry_(const RequestPolicy& policy, SteadyClock::time_point deadline, Send&& send,
                                     Refresh&& refresh) {
     const int64_t max_storage_attempts = static_cast<int64_t>(conf_.max_retries) + 1;
     const bool is_write = policy.is_write_request();
@@ -136,7 +136,7 @@ Status KVClient::execute_with_retry(const RequestPolicy& policy, SteadyClock::ti
         if (storage_attempts >= max_storage_attempts) {
             break;
         }
-        Milliseconds rpc_timeout = remaining_rpc_timeout(deadline);
+        Milliseconds rpc_timeout = remaining_rpc_timeout_(deadline);
         if (rpc_timeout <= Milliseconds::zero()) {
             break;
         }
@@ -170,7 +170,7 @@ Status KVClient::execute_with_retry(const RequestPolicy& policy, SteadyClock::ti
         sleep_before_retry(deadline, &retry_delay);
     }
 
-    return finalize_status(policy, status, write_uncertain);
+    return finalize_status_(policy, status, write_uncertain);
 }
 
 KVClient::KVClient(const KVClientConf& conf)
@@ -183,7 +183,7 @@ Status KVClient::init() {
     return route_cache_.init();
 }
 
-Status KVClient::resolve_route(const Key& key, ShardRoute* route, SteadyClock::time_point deadline) {
+Status KVClient::resolve_route_(const Key& key, ShardRoute* route, SteadyClock::time_point deadline) {
     RETURN_IF_NULLPTR(route, "route should not be nullptr")
 
     Status status = route_cache_.resolve_route(key, route);
@@ -193,13 +193,13 @@ Status KVClient::resolve_route(const Key& key, ShardRoute* route, SteadyClock::t
 
     // 冷启动时缓存还没有 route，先主动拉取一次
     ADVISKV_METRICS_COUNTER("sdk_route_resolve_refresh_on_miss");
-    return refresh_route(key, route, deadline);
+    return refresh_route_(key, route, deadline);
 }
 
-Status KVClient::refresh_route(const Key& key, ShardRoute* route, SteadyClock::time_point deadline) {
+Status KVClient::refresh_route_(const Key& key, ShardRoute* route, SteadyClock::time_point deadline) {
     RETURN_IF_NULLPTR(route, "route should not be nullptr")
 
-    Milliseconds timeout = remaining_rpc_timeout(deadline);
+    Milliseconds timeout = remaining_rpc_timeout_(deadline);
     if (timeout <= Milliseconds::zero()) {
         return Status::RESOURCE_EXHAUSTED("route refresh deadline exhausted");
     }
@@ -211,16 +211,16 @@ Status KVClient::refresh_route(const Key& key, ShardRoute* route, SteadyClock::t
 }
 
 template <typename Send>
-Status KVClient::run_kv_request(Operation operation, const Key& key, Milliseconds total_timeout,
+Status KVClient::run_kv_request_(Operation operation, const Key& key, Milliseconds total_timeout,
                                 const std::string& request_id, Send&& send) {
-    std::string_view op_name = operation_name(operation);
+    std::string_view op_name = operation_name_(operation);
     Status status = Status::OK();
-    auto result_guard = Defer([&]() { record_result(operation, status); });
+    auto result_guard = Defer([&]() { record_result_(operation, status); });
 
     RETURN_IF_INVALID_STATUS(conf_.validate())
 
     auto deadline = SteadyClock::now() + total_timeout;
-    if (remaining_rpc_timeout(deadline) <= Milliseconds::zero()) {
+    if (remaining_rpc_timeout_(deadline) <= Milliseconds::zero()) {
         status = Status::RESOURCE_EXHAUSTED("timeout exhausted before route was resolved");
         return status;
     }
@@ -228,7 +228,7 @@ Status KVClient::run_kv_request(Operation operation, const Key& key, Millisecond
     ShardRoute route;
     {
         ADVISKV_METRICS_TIMER(fmt::format("sdk_{}_route_resolve", op_name));
-        status = resolve_route(key, &route, deadline);
+        status = resolve_route_(key, &route, deadline);
     }
     if (status.fail()) {
         ADVISKV_SDK_LOG(LogLevel::WARN, "{} resolve route failed, db={}, table={}, key={}, status={}", op_name,
@@ -237,7 +237,7 @@ Status KVClient::run_kv_request(Operation operation, const Key& key, Millisecond
     }
 
     RequestPolicy policy{operation, request_id};
-    status = execute_with_retry(
+    status = execute_with_retry_(
             policy, deadline,
             [&](Milliseconds timeout) {
                 ADVISKV_METRICS_TIMER(fmt::format("sdk_{}_storage", op_name));
@@ -245,7 +245,7 @@ Status KVClient::run_kv_request(Operation operation, const Key& key, Millisecond
             },
             [&]() {
                 ADVISKV_METRICS_TIMER(fmt::format("sdk_{}_retry_route_resolve", op_name));
-                return refresh_route(key, &route, deadline);
+                return refresh_route_(key, &route, deadline);
             });
     if (status.fail()) {
         ADVISKV_SDK_LOG(LogLevel::WARN, "{} finished with failure, db={}, table={}, key={}, status={}", op_name,
@@ -261,7 +261,7 @@ Status KVClient::put(const Key& key, const Value& value, const std::string& requ
     ADVISKV_METRICS_COUNTER("sdk_put_request");
     RETURN_IF_INVALID_CONDITION(!request_id.empty(), "request_id should not be empty")
 
-    return run_kv_request(Operation::PUT, key, Milliseconds(conf_.write_timeout_ms), request_id,
+    return run_kv_request_(Operation::PUT, key, Milliseconds(conf_.write_timeout_ms), request_id,
                           [&](const ShardRoute& route, Milliseconds timeout) {
                               return storage_client_.put(route, key, value, request_id, timeout);
                           });
@@ -274,7 +274,7 @@ Status KVClient::del(const Key& key, const std::string& request_id) {
     ADVISKV_METRICS_COUNTER("sdk_delete_request");
     RETURN_IF_INVALID_CONDITION(!request_id.empty(), "request_id should not be empty")
 
-    return run_kv_request(Operation::DELETE, key, Milliseconds(conf_.write_timeout_ms), request_id,
+    return run_kv_request_(Operation::DELETE, key, Milliseconds(conf_.write_timeout_ms), request_id,
                           [&](const ShardRoute& route, Milliseconds timeout) {
                               return storage_client_.del(route, key, request_id, timeout);
                           });
@@ -289,7 +289,7 @@ Status KVClient::cas(const Key& key, const Value& expected, const Value& value, 
     ADVISKV_METRICS_COUNTER("sdk_cas_request");
     RETURN_IF_INVALID_CONDITION(!request_id.empty(), "request_id should not be empty")
 
-    return run_kv_request(Operation::CAS, key, Milliseconds(conf_.write_timeout_ms), request_id,
+    return run_kv_request_(Operation::CAS, key, Milliseconds(conf_.write_timeout_ms), request_id,
                           [&](const ShardRoute& route, Milliseconds timeout) {
                               return storage_client_.cas(route, key, expected, value, request_id, timeout);
                           });
@@ -301,7 +301,7 @@ Status KVClient::get(const Key& key, Value* value) {
 
     RETURN_IF_NULLPTR(value, "value should not be nullptr")
 
-    return run_kv_request(Operation::GET, key, Milliseconds(conf_.read_timeout_ms), "",
+    return run_kv_request_(Operation::GET, key, Milliseconds(conf_.read_timeout_ms), "",
                           [&](const ShardRoute& route, Milliseconds timeout) {
                               return storage_client_.get(route, key, value, timeout);
                           });

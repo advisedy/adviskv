@@ -138,7 +138,7 @@ Status append_reconfig_command_for_leader(const MetaStoreTxn& txn, const HeartBe
 ReplicaGroupService::ReplicaGroupService(MetaStore* store, NodeSelector* selector)
         : store_(store), reconciler_(store, selector) {}
 
-Status ReplicaGroupService::reconcile_all() { return reconciler_.run(); }
+Status ReplicaGroupService::reconcile_all() { return reconciler_.run_(); }
 
 // 关于这个构建心跳result，分成两个阶段，首先是把期望在但是不在，和期望不在但是在的expected_replicas构成
 // 然后再调用append_reconfig_command_for_leader，负责去把ExpectedReplicaType是ADD_MEMBER或者REMOVE_MEMBER的expected_replicas的构建出来

@@ -44,9 +44,9 @@ public:
         summary.min_us = values.front();
         summary.max_us = values.back();
         summary.avg_us = static_cast<double>(total_us) / static_cast<double>(values.size());
-        summary.p50_us = latency_percentile_us(values, 50);
-        summary.p95_us = latency_percentile_us(values, 95);
-        summary.p99_us = latency_percentile_us(values, 99);
+        summary.p50_us = latency_percentile_us_(values, 50);
+        summary.p95_us = latency_percentile_us_(values, 95);
+        summary.p99_us = latency_percentile_us_(values, 99);
         return summary;
     }
 
@@ -56,7 +56,7 @@ public:
     }
 
 private:
-    int64_t latency_percentile_us(const std::vector<int64_t>& sorted, int32_t pct) const {
+    int64_t latency_percentile_us_(const std::vector<int64_t>& sorted, int32_t pct) const {
         if (sorted.empty()) {
             return 0;
         }

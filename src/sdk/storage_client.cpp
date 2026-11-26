@@ -15,7 +15,7 @@ namespace adviskv::sdk {
 
 StorageClient::StorageClient(const KVClientConf& conf) : conf_(conf) {}
 
-Status StorageClient::select_leader_replica(const ShardRoute& route, RouteReplica* selected) {
+Status StorageClient::select_leader_replica_(const ShardRoute& route, RouteReplica* selected) {
     RETURN_IF_NULLPTR(selected, "selected replica should not be nullptr")
     RETURN_IF_INVALID_CONDITION(route.shard_id.table_id >= 0, "route.shard_id.table_id invalid")
     RETURN_IF_INVALID_CONDITION(route.shard_id.shard_index >= 0, "route.shard_id.shard_index invalid")
@@ -34,7 +34,7 @@ Status StorageClient::select_leader_replica(const ShardRoute& route, RouteReplic
     return Status{StatusCode::NOT_LEADER, "leader replica not found in route"};
 }
 
-rpc::StorageService::Stub* StorageClient::make_stub(const Endpoint& endpoint) const {
+rpc::StorageService::Stub* StorageClient::make_stub_(const Endpoint& endpoint) const {
     const std::string target = fmt::format("{}:{}", endpoint.ip, endpoint.port);
     std::scoped_lock locker(mutex_);
     auto it = stub_cache_.find(target);
@@ -48,14 +48,14 @@ rpc::StorageService::Stub* StorageClient::make_stub(const Endpoint& endpoint) co
     return raw;
 }
 
-Milliseconds StorageClient::effective_timeout(Milliseconds timeout) const {
+Milliseconds StorageClient::effective_timeout_(Milliseconds timeout) const {
     return timeout > Milliseconds::zero() ? timeout : Milliseconds(conf_.rpc_timeout_ms);
 }
 template <typename Response, typename Func>
-Status StorageClient::call_leader(const ShardRoute& route, std::string_view op_name, const Key& key,
+Status StorageClient::call_leader_(const ShardRoute& route, std::string_view op_name, const Key& key,
                                   Milliseconds timeout, Response* response, Func&& send_rpc) const {
     RouteReplica leader;
-    Status status = select_leader_replica(route, &leader);
+    Status status = select_leader_replica_(route, &leader);
     if (status.fail()) {
         ADVISKV_METRICS_COUNTER(fmt::format("sdk_storage_{}_select_endpoint_failure", op_name));
         ADVISKV_SDK_LOG(LogLevel::WARN,
@@ -64,14 +64,14 @@ Status StorageClient::call_leader(const ShardRoute& route, std::string_view op_n
         return status;
     }
 
-    rpc::StorageService::Stub* stub = make_stub(leader.endpoint);
+    rpc::StorageService::Stub* stub = make_stub_(leader.endpoint);
     if (stub == nullptr) {
         ADVISKV_METRICS_COUNTER(fmt::format("sdk_storage_{}_stub_missing", op_name));
         return Status{StatusCode::INVALID_ARGUMENT, "storage stub is nullptr"};
     }
 
     grpc::ClientContext context;
-    context.set_deadline(std::chrono::system_clock::now() + effective_timeout(timeout));
+    context.set_deadline(std::chrono::system_clock::now() + effective_timeout_(timeout));
 
     grpc::Status grpc_status;
     {
@@ -110,7 +110,7 @@ Status StorageClient::put(const ShardRoute& route, const Key& key, const Value& 
     ADVISKV_METRICS_COUNTER("sdk_storage_put_request");
 
     rpc::PutResponse response;
-    return call_leader(
+    return call_leader_(
             route, "put", key, timeout, &response,
             [&](const RouteReplica& leader, rpc::StorageService::Stub* stub, grpc::ClientContext* context,
                 rpc::PutResponse* out) {
@@ -129,7 +129,7 @@ Status StorageClient::del(const ShardRoute& route, const Key& key, const std::st
     ADVISKV_METRICS_COUNTER("sdk_storage_delete_request");
 
     rpc::DeleteResponse response;
-    return call_leader(
+    return call_leader_(
             route, "delete", key, timeout, &response,
             [&](const RouteReplica& leader, rpc::StorageService::Stub* stub, grpc::ClientContext* context,
                 rpc::DeleteResponse* out) {
@@ -147,7 +147,7 @@ Status StorageClient::cas(const ShardRoute& route, const Key& key, const Value& 
     ADVISKV_METRICS_COUNTER("sdk_storage_cas_request");
 
     rpc::CasResponse response;
-    return call_leader(
+    return call_leader_(
             route, "cas", key, timeout, &response,
             [&](const RouteReplica& leader, rpc::StorageService::Stub* stub, grpc::ClientContext* context,
                 rpc::CasResponse* out) {
@@ -168,7 +168,7 @@ Status StorageClient::get(const ShardRoute& route, const Key& key, Value* value,
     RETURN_IF_NULLPTR(value, "value should not be nullptr")
 
     rpc::GetResponse response;
-    Status status = call_leader(route, "get", key, timeout, &response,
+    Status status = call_leader_(route, "get", key, timeout, &response,
                                 [&](const RouteReplica& leader, rpc::StorageService::Stub* stub,
                                     grpc::ClientContext* context, rpc::GetResponse* out) {
                                     rpc::GetRequest request;

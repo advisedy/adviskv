@@ -15,7 +15,7 @@ NodeReconciler::NodeReconciler(MetaStore* store) : NodeReconciler(store, func::g
 NodeReconciler::NodeReconciler(MetaStore* store, int64_t start_ts_ms)
         : store_(store), start_ts_ms_(start_ts_ms) {}
 
-Status NodeReconciler::run() {
+Status NodeReconciler::run_() {
     if (store_ == nullptr) {
         Status error{StatusCode::INVALID_ARGUMENT, "store is nullptr"};
         LOG_ERROR("[NodeReconciler] reconcile skipped, msg={}", error.msg());
@@ -46,7 +46,7 @@ Status NodeReconciler::run() {
                     continue;
                 }
                 Node node = *current;
-                Status s = check_and_modify_node(txn, node);
+                Status s = check_and_modify_node_(txn, node);
                 if (s.fail()) {
                     LOG_WARN("[NodeReconciler] check node failed, node_id:{}, msg:{}", node_ids[index], s.msg());
                 }
@@ -60,7 +60,7 @@ Status NodeReconciler::run() {
     return Status::OK();
 }
 
-Status NodeReconciler::check_and_modify_node(MetaStoreTxn& txn, Node& node) {
+Status NodeReconciler::check_and_modify_node_(MetaStoreTxn& txn, Node& node) {
     if (node.state.offline_reason == NodeOfflineReason::TOPOLOGY_MISMATCH) {
         if (node.state.status != NodeStatus::OFFLINE) {
             node.state.status = NodeStatus::OFFLINE;
@@ -75,7 +75,7 @@ Status NodeReconciler::check_and_modify_node(MetaStoreTxn& txn, Node& node) {
 
     if (diff <= K_META_HEARTBEAT_SUSPECT_TIMEOUT_MS) {
         if (node.state.status != NodeStatus::ONLINE) {
-            return mark_node_online(txn, node);
+            return mark_node_online_(txn, node);
         }
         return Status::OK();
     }
@@ -86,30 +86,30 @@ Status NodeReconciler::check_and_modify_node(MetaStoreTxn& txn, Node& node) {
 
     if (diff > K_META_HEARTBEAT_OFFLINE_TIMEOUT_MS) {
         if (node.state.status != NodeStatus::OFFLINE) {
-            return mark_node_offline(txn, node);
+            return mark_node_offline_(txn, node);
         }
     } else {
         if (node.state.status == NodeStatus::ONLINE) {
-            return mark_node_suspect(txn, node);
+            return mark_node_suspect_(txn, node);
         }
     }
 
     return Status::OK();
 }
 
-Status NodeReconciler::mark_node_offline(MetaStoreTxn& txn, Node& node) {
+Status NodeReconciler::mark_node_offline_(MetaStoreTxn& txn, Node& node) {
     LOG_WARN("[NodeReconciler] node offline, node_id:{}", node.id);
     node.state.status = NodeStatus::OFFLINE;
     return txn.put_node(node);
 }
 
-Status NodeReconciler::mark_node_suspect(MetaStoreTxn& txn, Node& node) {
+Status NodeReconciler::mark_node_suspect_(MetaStoreTxn& txn, Node& node) {
     LOG_WARN("[NodeReconciler] node suspect, node_id:{}", node.id);
     node.state.status = NodeStatus::SUSPECT;
     return txn.put_node(node);
 }
 
-Status NodeReconciler::mark_node_online(MetaStoreTxn& txn, Node& node) {
+Status NodeReconciler::mark_node_online_(MetaStoreTxn& txn, Node& node) {
     LOG_INFO("[NodeReconciler] node online, node_id:{}", node.id);
     node.state.status = NodeStatus::ONLINE;
     return txn.put_node(node);

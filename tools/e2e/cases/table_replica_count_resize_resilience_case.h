@@ -41,7 +41,7 @@ public:
     ~ContinuousWriter() { stop_and_join(); }
 
     void start() {
-        worker_ = std::thread([this]() { run(); });
+        worker_ = std::thread([this]() { run_(); });
     }
 
     void stop_and_join() {
@@ -63,7 +63,7 @@ public:
     int32_t failed() const { return failed_.load(std::memory_order_relaxed); }
 
 private:
-    void run() {
+    void run_() {
         Options writer_options = options_;
         writer_options.enable_sdk_log_callback = false;
         writer_options.sdk_log_level = sdk::LogLevel::WARN;

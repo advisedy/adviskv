@@ -10,14 +10,14 @@ void RaftCore::update_membership(const std::vector<RaftMember>& members) { membe
 
 void RaftCore::enter_recovering() {
     recovering_ = true;
-    clear_recent_leader_active();
+    clear_recent_leader_active_();
     read_only_.clear();
     election_.become_follower(election_.current_term());
     election_tick_trigger_.stop();
     heartbeat_tick_trigger_.stop();
 }
 
-void RaftCore::finish_recovering() {
+void RaftCore::finish_recovering_() {
     if (!recovering_) return;
 
     recovering_ = false;

@@ -34,7 +34,7 @@ class WalCrashInjectionTest : public ::testing::Test {
                         std::move(value)};
     }
 
-    void save_basic_wal() const {
+    void save_basic_wal_() const {
         PersistEngine persist(base_dir_.string(), replica_id_);
         Status status = persist.init();
         ASSERT_TRUE(status.ok()) << adviskv::test::status_debug_string(status);
@@ -50,7 +50,7 @@ class WalCrashInjectionTest : public ::testing::Test {
         ASSERT_TRUE(persist.close().ok());
     }
 
-    void expect_append_wal_crashes_at(const char* crash_point, bool large_payload = false) const {
+    void expect_append_wal_crashes_at_(const char* crash_point, bool large_payload = false) const {
         ASSERT_EXIT(
             {
                 ::setenv("ADVISKV_ENABLE_CRASH_POINT", crash_point, 1);
@@ -72,7 +72,7 @@ class WalCrashInjectionTest : public ::testing::Test {
             ::testing::ExitedWithCode(137), "");
     }
 
-    void assert_recovery_truncates_crashed_tail() const {
+    void assert_recovery_truncates_crashed_tail_() const {
         PersistEngine recovered(base_dir_.string(), replica_id_);
         Status status = recovered.init();
         ASSERT_TRUE(status.ok()) << adviskv::test::status_debug_string(status);
@@ -92,7 +92,7 @@ class WalCrashInjectionTest : public ::testing::Test {
         ASSERT_EQ(entries_after_repair.size(), 2U);
         EXPECT_EQ(entries_after_repair.back().key, "stable-2");
     }
-    void assert_recovery_not_truncates_crashed_tail() const {
+    void assert_recovery_not_truncates_crashed_tail_() const {
         PersistEngine recovered(base_dir_.string(), replica_id_);
         Status status = recovered.init();
         ASSERT_TRUE(status.ok()) << adviskv::test::status_debug_string(status);
@@ -119,28 +119,28 @@ class WalCrashInjectionTest : public ::testing::Test {
 };
 
 TEST_F(WalCrashInjectionTest, RecoverTruncatesBufferedPartialWriteCrash) {
-    save_basic_wal();
-    expect_append_wal_crashes_at("binary.file_writer.flush.after_partial_write");
-    assert_recovery_truncates_crashed_tail();
+    save_basic_wal_();
+    expect_append_wal_crashes_at_("binary.file_writer.flush.after_partial_write");
+    assert_recovery_truncates_crashed_tail_();
 }
 
 TEST_F(WalCrashInjectionTest, RecoverKeepsCompleteRecordWrittenBeforeSync) {
-    save_basic_wal();
-    expect_append_wal_crashes_at("binary.file_writer.after_write");
-    assert_recovery_not_truncates_crashed_tail();
+    save_basic_wal_();
+    expect_append_wal_crashes_at_("binary.file_writer.after_write");
+    assert_recovery_not_truncates_crashed_tail_();
 }
 
 TEST_F(WalCrashInjectionTest, RecoverTruncatesHeaderWrittenBeforeLargePayload) {
-    save_basic_wal();
+    save_basic_wal_();
     // 大 payload 会先 flush 长度和 CRC，再直接写正文；在两步之间崩溃不能算正常 EOF。
-    expect_append_wal_crashes_at("binary.file_writer.after_write", true);
-    assert_recovery_truncates_crashed_tail();
+    expect_append_wal_crashes_at_("binary.file_writer.after_write", true);
+    assert_recovery_truncates_crashed_tail_();
 }
 
 TEST_F(WalCrashInjectionTest, RecoverTruncatesDirectPayloadPartialWriteCrash) {
-    save_basic_wal();
-    expect_append_wal_crashes_at("binary.file_writer.direct_write.after_partial_write", true);
-    assert_recovery_truncates_crashed_tail();
+    save_basic_wal_();
+    expect_append_wal_crashes_at_("binary.file_writer.direct_write.after_partial_write", true);
+    assert_recovery_truncates_crashed_tail_();
 }
 
 }  // namespace

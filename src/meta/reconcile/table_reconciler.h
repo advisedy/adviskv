@@ -16,14 +16,14 @@ private:
 
     explicit TableReconciler(MetaStore* store);
 
-    Status run();
-    Status reconcile_table(Table& table);
-    Status finalize_creating_table(Table& table);
-    Status finalize_resizing_table(Table& table);
-    Status finalize_table_until_ready(Table& table, TablePhase waiting_phase);
-    Status ensure_all_shards_ok(MetaStoreTxn& txn, Table& table, bool& all_shards_ok);
-    Status finalize_absent_table(Table& table);
-    Status ensure_all_shards_deleted(MetaStoreTxn& txn, Table& table, bool& all_shards_deleted);
+    Status run_();
+    Status reconcile_table_(Table& table);
+    Status finalize_creating_table_(Table& table);
+    Status finalize_resizing_table_(Table& table);
+    Status finalize_table_until_ready_(Table& table, TablePhase waiting_phase);
+    Status ensure_all_shards_ok_(MetaStoreTxn& txn, Table& table, bool& all_shards_ok);
+    Status finalize_absent_table_(Table& table);
+    Status ensure_all_shards_deleted_(MetaStoreTxn& txn, Table& table, bool& all_shards_deleted);
 
     MetaStore* store_{nullptr};
 };

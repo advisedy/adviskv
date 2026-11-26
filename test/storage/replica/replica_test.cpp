@@ -66,8 +66,8 @@ public:
     grpc::Status AppendEntries(grpc::ServerContext*, const rpc::AppendEntriesRequest* request,
                                rpc::AppendEntriesResponse* response) override {
         AppendEntriesParam param;
-        param.from_replica_id = decode_replica_id(request->from());
-        param.to_replica_id = decode_replica_id(request->to());
+        param.from_replica_id = decode_replica_id_(request->from());
+        param.to_replica_id = decode_replica_id_(request->to());
         param.term = request->term();
         param.prev_log_index = request->prev_log_index();
         param.prev_log_term = request->prev_log_term();
@@ -147,7 +147,7 @@ public:
     }
 
 private:
-    static ReplicaID decode_replica_id(const pb::ReplicaID& in) {
+    static ReplicaID decode_replica_id_(const pb::ReplicaID& in) {
         return ReplicaID{in.table_id(), in.shard_index(), in.replica_seq()};
     }
 
@@ -211,7 +211,7 @@ class ReplicaTest : public ::testing::Test {
         fs::remove_all(base_dir_, ec);
     }
 
-    ReplicaInitParam make_param() const {
+    ReplicaInitParam make_param_() const {
         return ReplicaInitParam{
             replica_id_,
             EngineType::MAP,
@@ -221,8 +221,8 @@ class ReplicaTest : public ::testing::Test {
         };
     }
 
-    ReplicaPtr add_single_replica(ReplicaManager& manager) const {
-        Status status = manager.add_replica(make_param());
+    ReplicaPtr add_single_replica_(ReplicaManager& manager) const {
+        Status status = manager.add_replica(make_param_());
         EXPECT_TRUE(status.ok()) << test::status_debug_string(status);
         if (!status.ok()) {
             return nullptr;
@@ -230,7 +230,7 @@ class ReplicaTest : public ::testing::Test {
         return manager.get_replica_by_id(replica_id_);
     }
 
-    ReplicaPtr wait_until_leader(ReplicaManager& manager,
+    ReplicaPtr wait_until_leader_(ReplicaManager& manager,
                                  std::chrono::milliseconds timeout =
                                      std::chrono::milliseconds(1500)) const {
         const auto deadline = std::chrono::steady_clock::now() + timeout;
@@ -244,14 +244,14 @@ class ReplicaTest : public ::testing::Test {
         return manager.get_replica_by_id(replica_id_);
     }
 
-    ReplicaPtr start_with_peer(ReplicaManager& manager, const FakePeer& peer) const {
-        auto param = make_param();
+    ReplicaPtr start_with_peer_(ReplicaManager& manager, const FakePeer& peer) const {
+        auto param = make_param_();
         param.members.push_back(peer.member());
         Status status = manager.add_replica(param);
         EXPECT_TRUE(status.ok()) << test::status_debug_string(status);
         if (status.fail()) return nullptr;
         manager.start_tick();
-        auto replica = wait_until_leader(manager);
+        auto replica = wait_until_leader_(manager);
         if (replica) {
             EXPECT_EQ(replica->get_role(), ReplicaRole::LEADER);
             status = replica->put(PutParam{"batch-a-baseline", "value", "batch-a-baseline"});
@@ -260,11 +260,11 @@ class ReplicaTest : public ::testing::Test {
         return replica;
     }
 
-    fs::path replica_directory() const {
+    fs::path replica_directory_() const {
         return adviskv::replica_dir(base_dir_, replica_id_);
     }
 
-    static LogEntry make_entry(Term term, LogIndex index, WriteOpType op_type,
+    static LogEntry make_entry_(Term term, LogIndex index, WriteOpType op_type,
                                std::string key, std::string value) {
         return LogEntry{term, index, op_type, std::move(key), std::move(value)};
     }
@@ -304,7 +304,7 @@ class ReplicaTest : public ::testing::Test {
 
 TEST_F(ReplicaTest, HandleInstallSnapshotUpdatesReadableState) {
     ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica(manager);
+    ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
 
     auto source_dir = base_dir_ / "source";
@@ -326,11 +326,11 @@ TEST_F(ReplicaTest, HandleInstallSnapshotUpdatesReadableState) {
     ASSERT_TRUE(source_persist.snapshot().load_header(source_snap).ok());
     ASSERT_NE(source_snap, nullptr);
 
-    Status status = install_snapshot_from_source(*replica, source_persist, source_snap, 8);
+    Status status = install_snapshot_from_source_(*replica, source_persist, source_snap, 8);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
     manager.start_tick();
-    replica = wait_until_leader(manager);
+    replica = wait_until_leader_(manager);
     ASSERT_NE(replica, nullptr);
     ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
 
@@ -346,21 +346,21 @@ TEST_F(ReplicaTest, HandleInstallSnapshotClearsOldWalBeforeAppendingNewLog) {
         Status status = target_persist.init();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
         status = target_persist.wal().append_batch({
-            make_entry(1, 1, WriteOpType::PUT, "old-1", "v1"),
-            make_entry(1, 2, WriteOpType::PUT, "old-2", "v2"),
-            make_entry(1, 3, WriteOpType::PUT, "old-3", "v3"),
-            make_entry(1, 4, WriteOpType::PUT, "old-4", "v4"),
-            make_entry(1, 5, WriteOpType::PUT, "old-5", "v5"),
-            make_entry(1, 6, WriteOpType::PUT, "old-6", "v6"),
-            make_entry(1, 7, WriteOpType::PUT, "old-7", "v7"),
-            make_entry(1, 8, WriteOpType::PUT, "old-8", "v8"),
+            make_entry_(1, 1, WriteOpType::PUT, "old-1", "v1"),
+            make_entry_(1, 2, WriteOpType::PUT, "old-2", "v2"),
+            make_entry_(1, 3, WriteOpType::PUT, "old-3", "v3"),
+            make_entry_(1, 4, WriteOpType::PUT, "old-4", "v4"),
+            make_entry_(1, 5, WriteOpType::PUT, "old-5", "v5"),
+            make_entry_(1, 6, WriteOpType::PUT, "old-6", "v6"),
+            make_entry_(1, 7, WriteOpType::PUT, "old-7", "v7"),
+            make_entry_(1, 8, WriteOpType::PUT, "old-8", "v8"),
         });
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
         ASSERT_TRUE(target_persist.close().ok());
     }
 
     ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica(manager);
+    ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
     manager.recover();
 
@@ -372,7 +372,7 @@ TEST_F(ReplicaTest, HandleInstallSnapshotClearsOldWalBeforeAppendingNewLog) {
 
     KvStateMachine source_state(EngineType::MAP);
     for (LogIndex index = 1; index <= 6; ++index) {
-        Status status = source_state.apply(make_entry(
+        Status status = source_state.apply(make_entry_(
             2, index, WriteOpType::PUT, "snap-" + std::to_string(index),
             "value-" + std::to_string(index)));
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
@@ -382,7 +382,7 @@ TEST_F(ReplicaTest, HandleInstallSnapshotClearsOldWalBeforeAppendingNewLog) {
     SnapshotHeaderPtr source_snap = std::make_shared<SnapshotHeader>();
     ASSERT_TRUE(source_persist.snapshot().load_header(source_snap).ok());
 
-    Status status = install_snapshot_from_source(*replica, source_persist, source_snap, 9);
+    Status status = install_snapshot_from_source_(*replica, source_persist, source_snap, 9);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
     {
@@ -400,7 +400,7 @@ TEST_F(ReplicaTest, HandleInstallSnapshotClearsOldWalBeforeAppendingNewLog) {
         AppendEntriesParam{replica_id_,
                            replica_id_,
                            8,
-                           {make_entry(8, 7, WriteOpType::PUT, "new", "value")},
+                           {make_entry_(8, 7, WriteOpType::PUT, "new", "value")},
                            source_state.apply_index(),
                            source_state.apply_term(),
                            7},
@@ -423,11 +423,11 @@ TEST_F(ReplicaTest, HandleInstallSnapshotClearsOldWalBeforeAppendingNewLog) {
 TEST_F(ReplicaTest,
        HandleInstallSnapshotRejectsCoveredBoundaryWithoutClearingWal) {
     std::vector<LogEntry> initial_entries{
-        make_entry(1, 1, WriteOpType::PUT, "k1", "v1"),
-        make_entry(1, 2, WriteOpType::PUT, "k2", "v2"),
-        make_entry(1, 3, WriteOpType::PUT, "k3", "v3"),
-        make_entry(1, 4, WriteOpType::PUT, "k4", "v4"),
-        make_entry(1, 5, WriteOpType::PUT, "k5", "v5"),
+        make_entry_(1, 1, WriteOpType::PUT, "k1", "v1"),
+        make_entry_(1, 2, WriteOpType::PUT, "k2", "v2"),
+        make_entry_(1, 3, WriteOpType::PUT, "k3", "v3"),
+        make_entry_(1, 4, WriteOpType::PUT, "k4", "v4"),
+        make_entry_(1, 5, WriteOpType::PUT, "k5", "v5"),
     };
     {
         PersistEngine target_persist(base_dir_.string(), replica_id_);
@@ -439,7 +439,7 @@ TEST_F(ReplicaTest,
     }
 
     ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica(manager);
+    ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
     manager.recover();
 
@@ -467,7 +467,7 @@ TEST_F(ReplicaTest,
 
 TEST_F(ReplicaTest, HandleInstallSnapshotRejectsStaleChunkAfterTmpReplaced) {
     ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica(manager);
+    ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
 
     Status status = replica->handle_install_snapshot(InstallSnapshotParam{
@@ -490,11 +490,11 @@ TEST_F(ReplicaTest, HandleInstallSnapshotRejectsStaleChunkAfterTmpReplaced) {
 
 TEST_F(ReplicaTest, SingleReplicaPutAndGetAfterElection) {
     ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica(manager);
+    ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
 
     manager.start_tick();
-    replica = wait_until_leader(manager);
+    replica = wait_until_leader_(manager);
     ASSERT_NE(replica, nullptr);
     ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
 
@@ -509,11 +509,11 @@ TEST_F(ReplicaTest, SingleReplicaPutAndGetAfterElection) {
 
 TEST_F(ReplicaTest, RequestIdRetryIsIdempotentAndConflictsAreRejected) {
     ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica(manager);
+    ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
 
     manager.start_tick();
-    replica = wait_until_leader(manager);
+    replica = wait_until_leader_(manager);
     ASSERT_NE(replica, nullptr);
     ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
 
@@ -552,11 +552,11 @@ TEST_F(ReplicaTest, RequestIdRetryIsIdempotentAndConflictsAreRejected) {
 
 TEST_F(ReplicaTest, CasSucceedsAndRejectsMismatchAndMissingKey) {
     ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica(manager);
+    ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
 
     manager.start_tick();
-    replica = wait_until_leader(manager);
+    replica = wait_until_leader_(manager);
     ASSERT_NE(replica, nullptr);
     ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
 
@@ -583,7 +583,7 @@ TEST_F(ReplicaTest, CasSucceedsAndRejectsMismatchAndMissingKey) {
 // 快照里的 KV 和去重记录都得恢复，不能只恢复 apply_index 然后当作成功。
 TEST_F(ReplicaTest, RecoverRestoresSnapshotKvAndRequestRecords) {
     constexpr const char* request_id = "snapshot-recovered-request";
-    LogEntry entry = make_entry(1, 1, WriteOpType::PUT, "snapshot-key", "snapshot-value");
+    LogEntry entry = make_entry_(1, 1, WriteOpType::PUT, "snapshot-key", "snapshot-value");
     entry.request_id = request_id;
     {
         KvStateMachine state_machine(EngineType::MAP);
@@ -595,11 +595,11 @@ TEST_F(ReplicaTest, RecoverRestoresSnapshotKvAndRequestRecords) {
     }
 
     ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica(manager);
+    ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
     manager.recover();
     manager.start_tick();
-    replica = wait_until_leader(manager);
+    replica = wait_until_leader_(manager);
     ASSERT_NE(replica, nullptr);
     ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
 
@@ -624,7 +624,7 @@ TEST_F(ReplicaTest, RecoverRestoresSnapshotKvAndRequestRecords) {
 
 TEST_F(ReplicaTest, RecoveredUnappliedRequestIdRetryDoesNotAppend) {
     constexpr const char* request_id = "recovered-unapplied-request";
-    LogEntry recovered = make_entry(1, 1, WriteOpType::PUT, "recovered-key", "v1");
+    LogEntry recovered = make_entry_(1, 1, WriteOpType::PUT, "recovered-key", "v1");
     recovered.request_id = request_id;
     {
         PersistEngine writer(base_dir_.string(), replica_id_);
@@ -634,11 +634,11 @@ TEST_F(ReplicaTest, RecoveredUnappliedRequestIdRetryDoesNotAppend) {
     }
 
     ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica(manager);
+    ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
     manager.recover();
     manager.start_tick();
-    replica = wait_until_leader(manager);
+    replica = wait_until_leader_(manager);
     ASSERT_NE(replica, nullptr);
     ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
 
@@ -673,9 +673,9 @@ TEST_F(ReplicaTest, RecoveredUnappliedRequestIdRetryDoesNotAppend) {
 
 TEST_F(ReplicaTest, DuplicateRequestIdInLogKeepsFirstApply) {
     constexpr const char* request_id = "duplicate-log-request";
-    LogEntry first = make_entry(1, 1, WriteOpType::PUT, "dup-key", "v1");
+    LogEntry first = make_entry_(1, 1, WriteOpType::PUT, "dup-key", "v1");
     first.request_id = request_id;
-    LogEntry second = make_entry(1, 2, WriteOpType::PUT, "dup-key", "v2");
+    LogEntry second = make_entry_(1, 2, WriteOpType::PUT, "dup-key", "v2");
     second.request_id = request_id;
     {
         PersistEngine writer(base_dir_.string(), replica_id_);
@@ -685,11 +685,11 @@ TEST_F(ReplicaTest, DuplicateRequestIdInLogKeepsFirstApply) {
     }
 
     ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica(manager);
+    ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
     manager.recover();
     manager.start_tick();
-    replica = wait_until_leader(manager);
+    replica = wait_until_leader_(manager);
     ASSERT_NE(replica, nullptr);
     ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
 
@@ -701,11 +701,11 @@ TEST_F(ReplicaTest, DuplicateRequestIdInLogKeepsFirstApply) {
 
 TEST_F(ReplicaTest, TakesSnapshotNaturallyAfterEnoughAppliedLogs) {
     ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica(manager);
+    ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
 
     manager.start_tick();
-    replica = wait_until_leader(manager);
+    replica = wait_until_leader_(manager);
     ASSERT_NE(replica, nullptr);
     ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
 
@@ -743,11 +743,11 @@ TEST_F(ReplicaTest, TakesSnapshotNaturallyAfterEnoughAppliedLogs) {
 TEST_F(ReplicaTest, RecoverRestoresDataFromPersistedState) {
     {
         ReplicaManager manager(base_dir_.string());
-        ReplicaPtr replica = add_single_replica(manager);
+        ReplicaPtr replica = add_single_replica_(manager);
         ASSERT_NE(replica, nullptr);
 
         manager.start_tick();
-        replica = wait_until_leader(manager);
+        replica = wait_until_leader_(manager);
         ASSERT_NE(replica, nullptr);
         ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
 
@@ -756,12 +756,12 @@ TEST_F(ReplicaTest, RecoverRestoresDataFromPersistedState) {
     }
 
     ReplicaManager recovered_manager(base_dir_.string());
-    ReplicaPtr recovered_replica = add_single_replica(recovered_manager);
+    ReplicaPtr recovered_replica = add_single_replica_(recovered_manager);
     ASSERT_NE(recovered_replica, nullptr);
 
     recovered_manager.recover();
     recovered_manager.start_tick();
-    recovered_replica = wait_until_leader(recovered_manager);
+    recovered_replica = wait_until_leader_(recovered_manager);
     ASSERT_NE(recovered_replica, nullptr);
     ASSERT_EQ(recovered_replica->get_role(), ReplicaRole::LEADER);
 
@@ -778,8 +778,8 @@ TEST_F(ReplicaTest, WalCatchupRecoveryRejectsRequestsUntilEntriesApplied) {
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
         status = persist.wal().append_batch({
-            make_entry(1, 1, WriteOpType::PUT, "k1", "v1"),
-            make_entry(1, 2, WriteOpType::PUT, "k2", "v2"),
+            make_entry_(1, 1, WriteOpType::PUT, "k1", "v1"),
+            make_entry_(1, 2, WriteOpType::PUT, "k2", "v2"),
         });
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
         status = persist.raft_meta().save(RaftMeta{1, std::nullopt});
@@ -787,14 +787,14 @@ TEST_F(ReplicaTest, WalCatchupRecoveryRejectsRequestsUntilEntriesApplied) {
         ASSERT_TRUE(persist.close().ok());
     }
 
-    const fs::path wal_path = adviskv::wal_file(replica_directory());
+    const fs::path wal_path = adviskv::wal_file(replica_directory_());
     std::ofstream wal(wal_path, std::ios::binary | std::ios::app);
     ASSERT_TRUE(wal.is_open()) << wal_path.string();
     wal.put('\x01');
     wal.close();
 
     ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica(manager);
+    ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
 
     manager.recover();
@@ -811,7 +811,7 @@ TEST_F(ReplicaTest, WalCatchupRecoveryRejectsRequestsUntilEntriesApplied) {
         AppendEntriesParam{replica_id_,
                            replica_id_,
                            2,
-                           {make_entry(2, 3, WriteOpType::PUT, "k3", "v3")},
+                           {make_entry_(2, 3, WriteOpType::PUT, "k3", "v3")},
                            2,
                            1,
                            3},
@@ -821,7 +821,7 @@ TEST_F(ReplicaTest, WalCatchupRecoveryRejectsRequestsUntilEntriesApplied) {
     EXPECT_FALSE(replica->is_recovering());
 
     manager.start_tick();
-    replica = wait_until_leader(manager);
+    replica = wait_until_leader_(manager);
     ASSERT_NE(replica, nullptr);
     ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
 
@@ -837,8 +837,8 @@ TEST_F(ReplicaTest, SnapshotCatchupRecoveryFinishesWhenSnapshotCoversTarget) {
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
         status = persist.wal().append_batch({
-            make_entry(1, 1, WriteOpType::PUT, "k1", "v1"),
-            make_entry(1, 2, WriteOpType::PUT, "k2", "v2"),
+            make_entry_(1, 1, WriteOpType::PUT, "k1", "v1"),
+            make_entry_(1, 2, WriteOpType::PUT, "k2", "v2"),
         });
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
         status = persist.raft_meta().save(RaftMeta{1, std::nullopt});
@@ -846,14 +846,14 @@ TEST_F(ReplicaTest, SnapshotCatchupRecoveryFinishesWhenSnapshotCoversTarget) {
         ASSERT_TRUE(persist.close().ok());
     }
 
-    const fs::path wal_path = adviskv::wal_file(replica_directory());
+    const fs::path wal_path = adviskv::wal_file(replica_directory_());
     std::ofstream wal(wal_path, std::ios::binary | std::ios::app);
     ASSERT_TRUE(wal.is_open()) << wal_path.string();
     wal.put('\x01');
     wal.close();
 
     ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica(manager);
+    ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
 
     manager.recover();
@@ -869,7 +869,7 @@ TEST_F(ReplicaTest, SnapshotCatchupRecoveryFinishesWhenSnapshotCoversTarget) {
     KvStateMachine source_state(EngineType::MAP);
     Status status = Status::OK();
     for (LogIndex index = 1; index <= 6; ++index) {
-        status = source_state.apply(make_entry(
+        status = source_state.apply(make_entry_(
             2, index, WriteOpType::PUT, "snap-" + std::to_string(index),
             "value-" + std::to_string(index)));
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
@@ -879,14 +879,14 @@ TEST_F(ReplicaTest, SnapshotCatchupRecoveryFinishesWhenSnapshotCoversTarget) {
     SnapshotHeaderPtr source_snap = std::make_shared<SnapshotHeader>();
     ASSERT_TRUE(source_persist.snapshot().load_header(source_snap).ok());
 
-    status = install_snapshot_from_source(*replica, source_persist, source_snap, 7);
+    status = install_snapshot_from_source_(*replica, source_persist, source_snap, 7);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
     EXPECT_FALSE(replica->is_recovering());
     EXPECT_EQ(replica->get_status(), storage::ReplicaStatus::READY);
 
     manager.start_tick();
-    replica = wait_until_leader(manager);
+    replica = wait_until_leader_(manager);
     ASSERT_NE(replica, nullptr);
     ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
 
@@ -941,7 +941,7 @@ TEST_F(ReplicaTest, ReadIndexDoesNotCountLearnerAsQuorum) {
     FakePeer learner("learner", learner_id, learner_port);
 
     ReplicaManager manager(base_dir_.string());
-    ReplicaInitParam param = make_param();
+    ReplicaInitParam param = make_param_();
     param.members = {
         PeerMember{"self", replica_id_, Endpoint{"127.0.0.1", 19090}},
         fake_voter.member(),
@@ -951,7 +951,7 @@ TEST_F(ReplicaTest, ReadIndexDoesNotCountLearnerAsQuorum) {
     ASSERT_NE(replica, nullptr);
 
     manager.start_tick();
-    replica = wait_until_leader(manager);
+    replica = wait_until_leader_(manager);
     ASSERT_NE(replica, nullptr);
     ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
 
@@ -990,11 +990,11 @@ TEST_F(ReplicaTest, LocalSnapshotKeepsMembershipGrowing) {
     FakePeer learner("learner", learner_id, learner_port);
 
     ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica(manager);
+    ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
 
     manager.start_tick();
-    replica = wait_until_leader(manager);
+    replica = wait_until_leader_(manager);
     ASSERT_NE(replica, nullptr);
 
     for (int i = 0; i < 1100; ++i) {
@@ -1018,11 +1018,11 @@ TEST_F(ReplicaTest, LocalSnapshotKeepsMembershipGrowing) {
 
 TEST_F(ReplicaTest, FaultedReplicaFailsFastAndRejectsNewRequests) {
     ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica(manager);
+    ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
 
     manager.start_tick();
-    replica = wait_until_leader(manager);
+    replica = wait_until_leader_(manager);
     ASSERT_NE(replica, nullptr);
     ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
 
@@ -1041,7 +1041,7 @@ TEST_F(ReplicaTest, FaultedReplicaFailsFastAndRejectsNewRequests) {
     status = replica->handle_install_snapshot(first_param);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
-    const fs::path replica_dir = replica_directory();
+    const fs::path replica_dir = replica_directory_();
     const std::string session_prefix = "snapshot.receiving.100.";
     std::string session_file;
     for (const auto& item : fs::directory_iterator(replica_dir)) {
@@ -1083,11 +1083,11 @@ TEST_F(ReplicaTest, FaultedReplicaFailsFastAndRejectsNewRequests) {
 
 TEST_F(ReplicaTest, ApplyFailureEntersFaulted) {
     ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica(manager);
+    ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
 
     manager.start_tick();
-    replica = wait_until_leader(manager);
+    replica = wait_until_leader_(manager);
     ASSERT_NE(replica, nullptr);
     ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
 
@@ -1125,11 +1125,11 @@ TEST_F(ReplicaTest, ApplyFailureEntersFaulted) {
 
 TEST_F(ReplicaTest, DispatcherSubmitRejectionDoesNotBreakNormalSend) {
     ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica(manager);
+    ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
 
     manager.start_tick();
-    replica = wait_until_leader(manager);
+    replica = wait_until_leader_(manager);
     ASSERT_NE(replica, nullptr);
     ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
 
@@ -1151,14 +1151,14 @@ TEST_F(ReplicaTest, GetFailsBeforeRecoverSucceedsAfter) {
         ASSERT_TRUE(writer.init().ok());
         ASSERT_TRUE(writer
                         .wal()
-                        .append_batch({make_entry(1, 1, WriteOpType::PUT,
+                        .append_batch({make_entry_(1, 1, WriteOpType::PUT,
                                                   "recover-order-key", "v1")})
                         .ok());
         ASSERT_TRUE(writer.close().ok());
     }
 
     ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica(manager);
+    ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
 
     ReplicaStatus status_before = replica->get_status();
@@ -1169,7 +1169,7 @@ TEST_F(ReplicaTest, GetFailsBeforeRecoverSucceedsAfter) {
     EXPECT_EQ(replica->get_status(), ReplicaStatus::READY);
 
     manager.start_tick();
-    replica = wait_until_leader(manager);
+    replica = wait_until_leader_(manager);
     ASSERT_NE(replica, nullptr);
 
     Value value;
@@ -1183,13 +1183,13 @@ TEST_F(ReplicaTest, RequestsAreRejectedUntilRecoverCompletes) {
         PersistEngine writer(base_dir_.string(), replica_id_);
         ASSERT_TRUE(writer.init().ok());
         ASSERT_TRUE(writer.wal()
-                            .append_batch({make_entry(1, 1, WriteOpType::PUT, "gate-key", "v1")})
+                            .append_batch({make_entry_(1, 1, WriteOpType::PUT, "gate-key", "v1")})
                             .ok());
         ASSERT_TRUE(writer.close().ok());
     }
 
     ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica(manager);
+    ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
     EXPECT_EQ(replica->get_status(), ReplicaStatus::INITIALIZING);
 
@@ -1210,7 +1210,7 @@ TEST_F(ReplicaTest, RequestsAreRejectedUntilRecoverCompletes) {
     EXPECT_EQ(replica->get_status(), ReplicaStatus::READY);
 
     manager.start_tick();
-    replica = wait_until_leader(manager);
+    replica = wait_until_leader_(manager);
     ASSERT_NE(replica, nullptr);
 
     Status status = replica->put(PutParam{"gate-key", "v2", "gate-put"});
@@ -1341,19 +1341,19 @@ TEST_F(ReplicaTest, WalRewriteFailureFailsPendingProposalAndRejectsNewRequests) 
     ASSERT_NE(port, 0);
     FakePeer peer("batch-a-peer", ReplicaID{201, 3, 1}, port);
     auto manager = std::make_unique<ReplicaManager>(base_dir_.string());
-    auto replica = start_with_peer(*manager, peer);
+    auto replica = start_with_peer_(*manager, peer);
     ASSERT_NE(replica, nullptr);
     manager.reset();
 
     BatchAPendingPut pending(replica, peer);
     ASSERT_TRUE(pending.wait_until_pending());
-    ASSERT_TRUE(fs::create_directory(adviskv::atomic_replace_temp_path(adviskv::wal_file(replica_directory()))));
+    ASSERT_TRUE(fs::create_directory(adviskv::atomic_replace_temp_path(adviskv::wal_file(replica_directory_()))));
 
     const Term term = replica->current_term();
     AppendEntriesResult result;
     Status status = replica->handle_append_entries(AppendEntriesParam{
         replica_id_, replica_id_, term + 1,
-        {make_entry(term + 1, 3, WriteOpType::PUT, "replacement", "value")},
+        {make_entry_(term + 1, 3, WriteOpType::PUT, "replacement", "value")},
         2, term, 2}, result);
     EXPECT_EQ(status.code(), StatusCode::ERROR) << test::status_debug_string(status);
     pending.expect_fault_error();
@@ -1365,13 +1365,13 @@ TEST_F(ReplicaTest, RaftMetaSaveFailureFailsPendingProposalAndRejectsNewRequests
     ASSERT_NE(port, 0);
     FakePeer peer("batch-a-peer", ReplicaID{201, 3, 1}, port);
     auto manager = std::make_unique<ReplicaManager>(base_dir_.string());
-    auto replica = start_with_peer(*manager, peer);
+    auto replica = start_with_peer_(*manager, peer);
     ASSERT_NE(replica, nullptr);
     manager.reset();
 
     BatchAPendingPut pending(replica, peer);
     ASSERT_TRUE(pending.wait_until_pending());
-    ASSERT_TRUE(fs::create_directory(adviskv::atomic_replace_temp_path(adviskv::raft_meta_file(replica_directory()))));
+    ASSERT_TRUE(fs::create_directory(adviskv::atomic_replace_temp_path(adviskv::raft_meta_file(replica_directory_()))));
 
     RequestVoteResult result;
     Status status = replica->handle_request_vote(RequestVoteParam{
@@ -1415,7 +1415,7 @@ TEST_F(ReplicaTest, SnapshotRestoreFailureFailsPendingProposalAndRejectsNewReque
     ASSERT_NE(port, 0);
     FakePeer peer("batch-a-peer", ReplicaID{201, 3, 1}, port);
     auto manager = std::make_unique<ReplicaManager>(base_dir_.string());
-    auto replica = start_with_peer(*manager, peer);
+    auto replica = start_with_peer_(*manager, peer);
     ASSERT_NE(replica, nullptr);
     manager.reset();
 
@@ -1436,7 +1436,7 @@ TEST_F(ReplicaTest, SnapshotRestoreFailureFailsPendingProposalAndRejectsNewReque
         0, truncated, true});
     EXPECT_TRUE(status.fail()) << test::status_debug_string(status);
 
-    EXPECT_FALSE(fs::exists(adviskv::snapshot_file(replica_directory())));
+    EXPECT_FALSE(fs::exists(adviskv::snapshot_file(replica_directory_())));
     pending.expect_fault_error();
     expect_batch_a_faulted(replica);
 }
@@ -1446,7 +1446,7 @@ TEST_F(ReplicaTest, SnapshotWorkerWriteFailureFailsPendingProposalAndRejectsNewR
     ASSERT_NE(port, 0);
     FakePeer peer("batch-a-peer", ReplicaID{201, 3, 1}, port);
     auto manager = std::make_unique<ReplicaManager>(ReplicaRuntimeOptions{base_dir_.string(), 1000, 3});
-    auto replica = start_with_peer(*manager, peer);
+    auto replica = start_with_peer_(*manager, peer);
     ASSERT_NE(replica, nullptr);
     manager.reset();
 
@@ -1460,7 +1460,7 @@ TEST_F(ReplicaTest, SnapshotWorkerWriteFailureFailsPendingProposalAndRejectsNewR
     }
     BatchAPendingPut pending(replica, peer);
     ASSERT_TRUE(pending.wait_until_pending());
-    ASSERT_TRUE(fs::create_directory(adviskv::atomic_replace_temp_path(adviskv::wal_file(replica_directory()))));
+    ASSERT_TRUE(fs::create_directory(adviskv::atomic_replace_temp_path(adviskv::wal_file(replica_directory_()))));
     first_worker.release();
     ASSERT_TRUE(wait_for([&] { return replica->snapshot_index() == 3; }));
 
@@ -1482,7 +1482,7 @@ TEST_F(ReplicaTest, SnapshotWalTruncateFailureFailsPendingProposalAndRejectsNewR
     ASSERT_NE(port, 0);
     FakePeer peer("batch-a-peer", ReplicaID{201, 3, 1}, port);
     auto manager = std::make_unique<ReplicaManager>(ReplicaRuntimeOptions{base_dir_.string(), 1000, 3});
-    auto replica = start_with_peer(*manager, peer);
+    auto replica = start_with_peer_(*manager, peer);
     ASSERT_NE(replica, nullptr);
     manager.reset();
 
@@ -1491,7 +1491,7 @@ TEST_F(ReplicaTest, SnapshotWalTruncateFailureFailsPendingProposalAndRejectsNewR
     ASSERT_TRUE(worker.wait_until_arrived());
     BatchAPendingPut pending(replica, peer);
     ASSERT_TRUE(pending.wait_until_pending());
-    ASSERT_TRUE(fs::create_directory(adviskv::atomic_replace_temp_path(adviskv::wal_file(replica_directory()))));
+    ASSERT_TRUE(fs::create_directory(adviskv::atomic_replace_temp_path(adviskv::wal_file(replica_directory_()))));
     worker.release();
     pending.expect_fault_error();
     expect_batch_a_faulted(replica);
@@ -1499,17 +1499,17 @@ TEST_F(ReplicaTest, SnapshotWalTruncateFailureFailsPendingProposalAndRejectsNewR
 
 TEST_F(ReplicaTest, FaultedManagerRecoverKeepsOldObjectFaultedAndRebuildRestoresData) {
     auto manager = std::make_unique<ReplicaManager>(base_dir_.string());
-    auto replica = add_single_replica(*manager);
+    auto replica = add_single_replica_(*manager);
     ASSERT_NE(replica, nullptr);
     manager->start_tick();
-    replica = wait_until_leader(*manager);
+    replica = wait_until_leader_(*manager);
     ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
     ASSERT_TRUE(replica->put(PutParam{"batch-a-baseline", "value", "batch-a-baseline"}).ok());
     const Term cur_term = replica->current_term();
     EXPECT_EQ(replica->handle_install_snapshot(InstallSnapshotParam{
                   replica_id_, replica_id_, cur_term, 100, cur_term,
                   0, "aaaa", false}).code(), StatusCode::OK);
-    const fs::path replica_dir = replica_directory();
+    const fs::path replica_dir = replica_directory_();
     const std::string session_prefix = "snapshot.receiving.100.";
     std::string session_file;
     for (const auto& item : fs::directory_iterator(replica_dir)) {
@@ -1544,7 +1544,7 @@ TEST_F(ReplicaTest, FaultedManagerRecoverKeepsOldObjectFaultedAndRebuildRestores
     ASSERT_NE(replica, nullptr);
     EXPECT_EQ(replica->get_status(), ReplicaStatus::READY);
     rebuilt.start_tick();
-    replica = wait_until_leader(rebuilt);
+    replica = wait_until_leader_(rebuilt);
     ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
     Value value;
     ASSERT_TRUE(replica->get(GetParam{"batch-a-baseline"}, value).ok());
@@ -1556,10 +1556,10 @@ TEST_F(ReplicaTest, DeleteReplicaWaitsForSnapshotWorkerAndRepeatedDestructorIsSa
     for (int iteration = 0; iteration < 10; ++iteration) {
         SCOPED_TRACE(iteration);
         ReplicaManager manager(ReplicaRuntimeOptions{base_dir_.string(), 1000, 3});
-        auto replica = add_single_replica(manager);
+        auto replica = add_single_replica_(manager);
         ASSERT_NE(replica, nullptr);
         manager.start_tick();
-        replica = wait_until_leader(manager);
+        replica = wait_until_leader_(manager);
         ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
         BatchAScopedPause worker("snapshot_worker.candidate_written");
         ASSERT_TRUE(replica->put(PutParam{"shutdown-1", "value", "shutdown-request-1"}).ok());
@@ -1578,7 +1578,7 @@ TEST_F(ReplicaTest, DeleteReplicaWaitsForSnapshotWorkerAndRepeatedDestructorIsSa
         ASSERT_EQ(deletion.wait_for(std::chrono::seconds(2)), std::future_status::ready);
         EXPECT_TRUE(deletion.get().ok());
         EXPECT_EQ(manager.get_replica_by_id(replica_id_), nullptr);
-        EXPECT_FALSE(fs::exists(replica_directory()));
+        EXPECT_FALSE(fs::exists(replica_directory_()));
         std::weak_ptr<Replica> old = replica;
         replica.reset();
         EXPECT_TRUE(old.expired());
@@ -1605,7 +1605,7 @@ TEST_F(ReplicaTest, RemoteSnapshotBeatsStaleLocalCandidate) {
     ASSERT_NE(port, 0);
     FakePeer peer("batch-b-peer", ReplicaID{201, 3, 1}, port);
     auto manager = std::make_unique<ReplicaManager>(ReplicaRuntimeOptions{base_dir_.string(), 1000, 3});
-    auto replica = start_with_peer(*manager, peer);
+    auto replica = start_with_peer_(*manager, peer);
     ASSERT_NE(replica, nullptr);
 
     BatchAScopedPause worker("snapshot_worker.candidate_written");
@@ -1619,7 +1619,7 @@ TEST_F(ReplicaTest, RemoteSnapshotBeatsStaleLocalCandidate) {
     }
 
     std::string candidate_name;
-    for (const auto& item : fs::directory_iterator(replica_directory())) {
+    for (const auto& item : fs::directory_iterator(replica_directory_())) {
         const std::string name = item.path().filename().string();
         if (name.rfind("snapshot.", 0) == 0 && name.rfind("snapshot.receiving.", 0) != 0 &&
             name.size() > 4 && name.substr(name.size() - 4) == ".tmp") {
@@ -1643,7 +1643,7 @@ TEST_F(ReplicaTest, RemoteSnapshotBeatsStaleLocalCandidate) {
 
     bool t_published = wait_for([&] { return replica->snapshot_index() == 100; });
     ASSERT_TRUE(t_published) << "remote snapshot T was not published";
-    replica = wait_until_leader(*manager);
+    replica = wait_until_leader_(*manager);
     ASSERT_NE(replica, nullptr);
     ASSERT_TRUE(replica->put(PutParam{"post-t", "v", "post-t-request"}).ok());
     Value value;
@@ -1656,7 +1656,7 @@ TEST_F(ReplicaTest, RemoteSnapshotBeatsStaleLocalCandidate) {
 
     worker.release();
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    ASSERT_FALSE(fs::exists(replica_directory() / candidate_name))
+    ASSERT_FALSE(fs::exists(replica_directory_() / candidate_name))
         << "stale local candidate must be deleted after monotonic adjudication";
 
     EXPECT_EQ(replica->snapshot_index(), 100);
@@ -1671,7 +1671,7 @@ TEST_F(ReplicaTest, LocalCandidateAndReceiveSessionDoNotShareFiles) {
     ASSERT_NE(port, 0);
     FakePeer peer("batch-b-peer", ReplicaID{201, 3, 1}, port);
     auto manager = std::make_unique<ReplicaManager>(ReplicaRuntimeOptions{base_dir_.string(), 1000, 3});
-    auto replica = start_with_peer(*manager, peer);
+    auto replica = start_with_peer_(*manager, peer);
     ASSERT_NE(replica, nullptr);
 
     BatchAScopedPause worker("snapshot_worker.candidate_written");
@@ -1684,7 +1684,7 @@ TEST_F(ReplicaTest, LocalCandidateAndReceiveSessionDoNotShareFiles) {
         }
     }
     std::string candidate_name;
-    for (const auto& item : fs::directory_iterator(replica_directory())) {
+    for (const auto& item : fs::directory_iterator(replica_directory_())) {
         const std::string name = item.path().filename().string();
         if (name.rfind("snapshot.", 0) == 0 && name.rfind("snapshot.receiving.", 0) != 0 &&
             name.size() > 4 && name.substr(name.size() - 4) == ".tmp") {
@@ -1698,12 +1698,12 @@ TEST_F(ReplicaTest, LocalCandidateAndReceiveSessionDoNotShareFiles) {
         replica_id_, replica_id_, cur_term, 100, cur_term, 0, "TTTT", false});
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     const std::string session_prefix = "snapshot.receiving.100.";
-    fs::path session_file = find_session_tmp_file(replica_directory(), session_prefix);
+    fs::path session_file = find_session_tmp_file(replica_directory_(), session_prefix);
     ASSERT_FALSE(session_file.empty()) << "T receive session file not found";
     EXPECT_NE(session_file.filename().string(), candidate_name);
-    EXPECT_FALSE(fs::exists(adviskv::snapshot_file(replica_directory())));
+    EXPECT_FALSE(fs::exists(adviskv::snapshot_file(replica_directory_())));
     {
-        auto size = fs::file_size(replica_directory() / candidate_name);
+        auto size = fs::file_size(replica_directory_() / candidate_name);
         EXPECT_GT(size, 0U);
     }
 
@@ -1717,10 +1717,10 @@ TEST_F(ReplicaTest, LocalCandidateAndReceiveSessionDoNotShareFiles) {
     bool s_published = wait_for(
         [&] { return replica->snapshot_index() >= capture_index_of(candidate_name); });
     ASSERT_TRUE(s_published) << "local candidate S was not published";
-    EXPECT_TRUE(fs::exists(adviskv::snapshot_file(replica_directory())));
-    EXPECT_FALSE(fs::exists(replica_directory() / candidate_name));
+    EXPECT_TRUE(fs::exists(adviskv::snapshot_file(replica_directory_())));
+    EXPECT_FALSE(fs::exists(replica_directory_() / candidate_name));
     EXPECT_TRUE(fs::exists(session_file));
-    replica = wait_until_leader(*manager);
+    replica = wait_until_leader_(*manager);
     ASSERT_NE(replica, nullptr);
     Value value;
     bool read_ready = wait_for([&] {
@@ -1737,7 +1737,7 @@ TEST_F(ReplicaTest, GetNeverMarksSnapshotInflight) {
     ASSERT_NE(port, 0);
     FakePeer peer("batch-c-peer", ReplicaID{201, 3, 1}, port);
     auto manager = std::make_unique<ReplicaManager>(ReplicaRuntimeOptions{base_dir_.string(), 1000, 100});
-    auto replica = start_with_peer(*manager, peer);
+    auto replica = start_with_peer_(*manager, peer);
     ASSERT_NE(replica, nullptr);
 
     Value value;
@@ -1784,7 +1784,7 @@ TEST_F(ReplicaTest, GetCompletesWithOneBlockedFollower) {
     FakePeer healthy_peer("healthy-follower", healthy_id, healthy_port);
 
     ReplicaManager manager(base_dir_.string());
-    ReplicaInitParam param = make_param();
+    ReplicaInitParam param = make_param_();
     param.members = {
         PeerMember{"self", replica_id_, Endpoint{"127.0.0.1", 19091}},
         blocked_peer.member(),
@@ -1794,7 +1794,7 @@ TEST_F(ReplicaTest, GetCompletesWithOneBlockedFollower) {
     auto replica = manager.get_replica_by_id(replica_id_);
     ASSERT_NE(replica, nullptr);
     manager.start_tick();
-    replica = wait_until_leader(manager);
+    replica = wait_until_leader_(manager);
     ASSERT_NE(replica, nullptr);
 
     BatchAGate blocked_gate;

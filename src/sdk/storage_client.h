@@ -28,15 +28,15 @@ public:
                const std::string& request_id, Milliseconds timeout = Milliseconds::zero()) const;
 
 private:
-    static Status select_leader_replica(const ShardRoute& route, RouteReplica* replica);
-    rpc::StorageService::Stub* make_stub(const Endpoint& endpoint) const;
+    static Status select_leader_replica_(const ShardRoute& route, RouteReplica* replica);
+    rpc::StorageService::Stub* make_stub_(const Endpoint& endpoint) const;
 
 
     template <typename Response, typename Func>
-    Status call_leader(const ShardRoute& route, std::string_view op_name, const Key& key, Milliseconds timeout,
+    Status call_leader_(const ShardRoute& route, std::string_view op_name, const Key& key, Milliseconds timeout,
                        Response* response, Func&& send_rpc) const;
 
-    Milliseconds effective_timeout(Milliseconds timeout) const;
+    Milliseconds effective_timeout_(Milliseconds timeout) const;
 
     KVClientConf conf_;
     mutable std::mutex mutex_;

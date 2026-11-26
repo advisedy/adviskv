@@ -22,27 +22,27 @@ Status RaftCore::truncate_log(LogIndex new_snapshot_index) {
     return raft_log_.truncate(new_snapshot_index);
 }
 
-RaftLog::InstallSnapshotResult RaftCore::install_snapshot_into_log(const SnapshotHeader& header) {
+RaftLog::InstallSnapshotResult RaftCore::install_snapshot_into_log_(const SnapshotHeader& header) {
     RaftLog::InstallSnapshotResult result = raft_log_.install_snapshot(header.apply_index, header.apply_term);
     raft_apply_.install_snapshot(header.apply_index);
     if (!header.members.empty()) {
         membership_.update_raft_members(header.members);
     }
-    finish_recovering();
+    finish_recovering_();
     return result;
 }
 
 void RaftCore::install_snapshot(const SnapshotHeader& header, RaftEffects& effects) {
-    RaftLog::InstallSnapshotResult result = install_snapshot_into_log(header);
+    RaftLog::InstallSnapshotResult result = install_snapshot_into_log_(header);
     effects.entries_to_rewrite = std::move(result.retained_entries);
 }
 
 void RaftCore::handle_install_snapshot_response(const ReplicaID& from, const InstallSnapshotParam& sent_param,
                                                 const InstallSnapshotResult& result, RaftEffects& effects) {
-    if (ensure_ready().fail()) return;
+    if (ensure_ready_().fail()) return;
 
     if (result.term > election_.current_term()) {
-        become_follower(result.term, effects);
+        become_follower_(result.term, effects);
         return;
     }
 
@@ -77,7 +77,7 @@ void RaftCore::handle_install_snapshot_response(const ReplicaID& from, const Ins
 
 void RaftCore::handle_install_snapshot_send_failed(const ReplicaID& from, const InstallSnapshotParam& sent_param,
                                                    const Status& status) {
-    if (ensure_ready().fail()) return;
+    if (ensure_ready_().fail()) return;
 
     if (!election_.is_leader()) return;
 
@@ -115,11 +115,11 @@ Status RaftCore::prepare_install_snapshot(const InstallSnapshotParam& param, Raf
     }
 
     if (param.term > election_.current_term() || !election_.is_follower()) {
-        become_follower(param.term, effects);
+        become_follower_(param.term, effects);
     }
 
     election_tick_trigger_.clear();
-    mark_recent_leader_active();
+    mark_recent_leader_active_();
 
     if (param.snapshot_index <= raft_apply_.commit_index()) {
         LOG_INFO(

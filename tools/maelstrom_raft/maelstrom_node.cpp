@@ -93,7 +93,7 @@ void MaelstromRaftNode::handle_line(const std::string& line) {
     if (line.empty()) return;
     try {
         Json msg = Json::parse(line);
-        handle_msg(msg);
+        handle_msg_(msg);
     } catch (const std::exception& ex) {
         LOG_ERROR("failed to handle maelstrom line: {} raw={}", ex.what(), line);
     }
@@ -113,44 +113,44 @@ void MaelstromRaftNode::tick() {
     complete_pending_reads_unlocked();
 }
 
-void MaelstromRaftNode::handle_msg(const Json& msg) {
+void MaelstromRaftNode::handle_msg_(const Json& msg) {
     const std::string src = msg.at("src").get<std::string>();
     const Json& body = msg.at("body");
     const std::string type = body.at("type").get<std::string>();
 
     if (type == "init") {
-        on_init(src, body);
+        on_init_(src, body);
     } else if (type == "write") {
-        on_write(src, body);
+        on_write_(src, body);
     } else if (type == "read") {
-        on_read(src, body);
+        on_read_(src, body);
     } else if (type == "cas") {
-        on_cas(src, body);
+        on_cas_(src, body);
     } else if (type == "raft_request_vote") {
-        on_raft_request_vote(src, body);
+        on_raft_request_vote_(src, body);
     } else if (type == "raft_request_vote_ok") {
-        on_raft_request_vote_ok(src, body);
+        on_raft_request_vote_ok_(src, body);
     } else if (type == "raft_pre_vote") {
-        on_raft_pre_vote(src, body);
+        on_raft_pre_vote_(src, body);
     } else if (type == "raft_pre_vote_ok") {
-        on_raft_pre_vote_ok(src, body);
+        on_raft_pre_vote_ok_(src, body);
     } else if (type == "raft_append_entries") {
-        on_raft_append_entries(src, body);
+        on_raft_append_entries_(src, body);
     } else if (type == "raft_append_entries_ok") {
-        on_raft_append_entries_ok(src, body);
+        on_raft_append_entries_ok_(src, body);
     } else if (type == "raft_install_snapshot") {
-        on_raft_install_snapshot(src, body);
+        on_raft_install_snapshot_(src, body);
     } else if (type == "raft_install_snapshot_ok") {
-        on_raft_install_snapshot_ok(src, body);
+        on_raft_install_snapshot_ok_(src, body);
     } else {
         LOG_WARN("ignore unknown message type={}", type);
         if (body.contains("msg_id")) {
-            reply_error(src, body.at("msg_id").get<int64_t>(), 10, "not supported");
+            reply_error_(src, body.at("msg_id").get<int64_t>(), 10, "not supported");
         }
     }
 }
 
-void MaelstromRaftNode::on_init(const std::string& src, const Json& body) {
+void MaelstromRaftNode::on_init_(const std::string& src, const Json& body) {
     std::lock_guard lock(mutex_);
     node_id_ = body.at("node_id").get<std::string>();
     node_ids_.clear();
@@ -170,7 +170,7 @@ void MaelstromRaftNode::on_init(const std::string& src, const Json& body) {
     std::vector<PeerMember> members;
     members.reserve(node_ids_.size());
     for (const std::string& id : node_ids_) {
-        members.push_back(peer_of(id));
+        members.push_back(peer_of_(id));
     }
 
     std::filesystem::path dir = std::filesystem::path(data_root_) / node_id_;
@@ -179,7 +179,7 @@ void MaelstromRaftNode::on_init(const std::string& src, const Json& body) {
     persist_ = std::make_unique<storage::PersistEngine>(dir.string(), self_id_);
     Status status = persist_->init();
     if (status.fail()) {
-        reply_error(src, body.at("msg_id").get<int64_t>(), 13, status.to_string());
+        reply_error_(src, body.at("msg_id").get<int64_t>(), 13, status.to_string());
         return;
     }
 
@@ -225,10 +225,10 @@ void MaelstromRaftNode::on_init(const std::string& src, const Json& body) {
     apply_committed_unlocked();
 
     LOG_INFO("maelstrom raft node init ok node_id={} members={} data_dir={}", node_id_, members.size(), dir.string());
-    reply_ok(src, body.at("msg_id").get<int64_t>(), "init_ok");
+    reply_ok_(src, body.at("msg_id").get<int64_t>(), "init_ok");
 }
 
-void MaelstromRaftNode::on_write(const std::string& src, const Json& body) {
+void MaelstromRaftNode::on_write_(const std::string& src, const Json& body) {
     std::lock_guard lock(mutex_);
     int64_t msg_id = body.at("msg_id").get<int64_t>();
     if (!core_ || !core_->is_leader()) {
@@ -256,7 +256,7 @@ void MaelstromRaftNode::on_write(const std::string& src, const Json& body) {
     complete_pending_clients_unlocked();
 }
 
-void MaelstromRaftNode::on_read(const std::string& src, const Json& body) {
+void MaelstromRaftNode::on_read_(const std::string& src, const Json& body) {
     std::lock_guard lock(mutex_);
     const int64_t msg_id = body.at("msg_id").get<int64_t>();
     if (!core_ || !core_->is_leader()) {
@@ -304,7 +304,7 @@ void MaelstromRaftNode::on_read(const std::string& src, const Json& body) {
     complete_pending_reads_unlocked();
 }
 
-void MaelstromRaftNode::on_cas(const std::string& src, const Json& body) {
+void MaelstromRaftNode::on_cas_(const std::string& src, const Json& body) {
     std::lock_guard lock(mutex_);
     const int64_t msg_id = body.at("msg_id").get<int64_t>();
     if (!core_ || !core_->is_leader()) {
@@ -335,12 +335,12 @@ void MaelstromRaftNode::on_cas(const std::string& src, const Json& body) {
     complete_pending_clients_unlocked();
 }
 
-void MaelstromRaftNode::on_raft_request_vote(const std::string& src, const Json& body) {
+void MaelstromRaftNode::on_raft_request_vote_(const std::string& src, const Json& body) {
     std::lock_guard lock(mutex_);
     if (!core_) return;
 
     storage::RequestVoteParam param;
-    param.from_replica_id = replica_of(src);
+    param.from_replica_id = replica_of_(src);
     param.to_replica_id = self_id_;
     param.term = body.at("term").get<int64_t>();
     param.last_log_index = body.at("last_log_index").get<int64_t>();
@@ -364,7 +364,7 @@ void MaelstromRaftNode::on_raft_request_vote(const std::string& src, const Json&
     Json resp = Json::object();
     resp["type"] = "raft_request_vote_ok";
     resp["in_reply_to"] = body.at("msg_id").get<int64_t>();
-    resp["msg_id"] = next_msg_id_unlocked();
+    resp["msg_id"] = next_msg_id_unlocked_();
     resp["term"] = result.term;
     resp["vote_granted"] = result.vote_granted;
 
@@ -372,10 +372,10 @@ void MaelstromRaftNode::on_raft_request_vote(const std::string& src, const Json&
     msg["src"] = node_id_;
     msg["dest"] = src;
     msg["body"] = std::move(resp);
-    send_raw(std::move(msg));
+    send_raw_(std::move(msg));
 }
 
-void MaelstromRaftNode::on_raft_request_vote_ok(const std::string&, const Json& body) {
+void MaelstromRaftNode::on_raft_request_vote_ok_(const std::string&, const Json& body) {
     std::lock_guard lock(mutex_);
     if (!core_) return;
     const int64_t in_reply_to = body.at("in_reply_to").get<int64_t>();
@@ -406,12 +406,12 @@ void MaelstromRaftNode::on_raft_request_vote_ok(const std::string&, const Json& 
     }
 }
 
-void MaelstromRaftNode::on_raft_pre_vote(const std::string& src, const Json& body) {
+void MaelstromRaftNode::on_raft_pre_vote_(const std::string& src, const Json& body) {
     std::lock_guard lock(mutex_);
     if (!core_) return;
 
     storage::PreVoteParam param;
-    param.from_replica_id = replica_of(src);
+    param.from_replica_id = replica_of_(src);
     param.to_replica_id = self_id_;
     param.term = body.at("term").get<int64_t>();
     param.last_log_index = body.at("last_log_index").get<int64_t>();
@@ -435,7 +435,7 @@ void MaelstromRaftNode::on_raft_pre_vote(const std::string& src, const Json& bod
     Json resp = Json::object();
     resp["type"] = "raft_pre_vote_ok";
     resp["in_reply_to"] = body.at("msg_id").get<int64_t>();
-    resp["msg_id"] = next_msg_id_unlocked();
+    resp["msg_id"] = next_msg_id_unlocked_();
     resp["term"] = result.term;
     resp["vote_granted"] = result.vote_granted;
 
@@ -443,10 +443,10 @@ void MaelstromRaftNode::on_raft_pre_vote(const std::string& src, const Json& bod
     msg["src"] = node_id_;
     msg["dest"] = src;
     msg["body"] = std::move(resp);
-    send_raw(std::move(msg));
+    send_raw_(std::move(msg));
 }
 
-void MaelstromRaftNode::on_raft_pre_vote_ok(const std::string&, const Json& body) {
+void MaelstromRaftNode::on_raft_pre_vote_ok_(const std::string&, const Json& body) {
     std::lock_guard lock(mutex_);
     if (!core_) return;
     const int64_t in_reply_to = body.at("in_reply_to").get<int64_t>();
@@ -477,12 +477,12 @@ void MaelstromRaftNode::on_raft_pre_vote_ok(const std::string&, const Json& body
     }
 }
 
-void MaelstromRaftNode::on_raft_append_entries(const std::string& src, const Json& body) {
+void MaelstromRaftNode::on_raft_append_entries_(const std::string& src, const Json& body) {
     std::lock_guard lock(mutex_);
     if (!core_) return;
 
-    storage::AppendEntriesParam param = decode_append_param(body);
-    param.from_replica_id = replica_of(src);
+    storage::AppendEntriesParam param = decode_append_param_(body);
+    param.from_replica_id = replica_of_(src);
     param.to_replica_id = self_id_;
 
     storage::AppendEntriesResult result;
@@ -503,7 +503,7 @@ void MaelstromRaftNode::on_raft_append_entries(const std::string& src, const Jso
     Json resp = Json::object();
     resp["type"] = "raft_append_entries_ok";
     resp["in_reply_to"] = body.at("msg_id").get<int64_t>();
-    resp["msg_id"] = next_msg_id_unlocked();
+    resp["msg_id"] = next_msg_id_unlocked_();
     resp["term"] = result.term;
     resp["success"] = result.success;
     resp["last_log_index"] = result.last_log_index;
@@ -512,10 +512,10 @@ void MaelstromRaftNode::on_raft_append_entries(const std::string& src, const Jso
     msg["src"] = node_id_;
     msg["dest"] = src;
     msg["body"] = std::move(resp);
-    send_raw(std::move(msg));
+    send_raw_(std::move(msg));
 }
 
-void MaelstromRaftNode::on_raft_append_entries_ok(const std::string&, const Json& body) {
+void MaelstromRaftNode::on_raft_append_entries_ok_(const std::string&, const Json& body) {
     std::lock_guard lock(mutex_);
     if (!core_) return;
     const int64_t in_reply_to = body.at("in_reply_to").get<int64_t>();
@@ -551,12 +551,12 @@ void MaelstromRaftNode::on_raft_append_entries_ok(const std::string&, const Json
     }
 }
 
-void MaelstromRaftNode::on_raft_install_snapshot(const std::string& src, const Json& body) {
+void MaelstromRaftNode::on_raft_install_snapshot_(const std::string& src, const Json& body) {
     std::lock_guard lock(mutex_);
     if (!core_) return;
 
-    storage::InstallSnapshotParam param = decode_snapshot_param(body);
-    param.from_replica_id = replica_of(src);
+    storage::InstallSnapshotParam param = decode_snapshot_param_(body);
+    param.from_replica_id = replica_of_(src);
     param.to_replica_id = self_id_;
 
     storage::RaftEffects prepare_effects;
@@ -623,7 +623,7 @@ void MaelstromRaftNode::on_raft_install_snapshot(const std::string& src, const J
     Json resp = Json::object();
     resp["type"] = "raft_install_snapshot_ok";
     resp["in_reply_to"] = body.at("msg_id").get<int64_t>();
-    resp["msg_id"] = next_msg_id_unlocked();
+    resp["msg_id"] = next_msg_id_unlocked_();
     resp["term"] = result.term;
     resp["ok"] = result.status.ok();
     resp["status_code"] = static_cast<int64_t>(result.status.code());
@@ -634,10 +634,10 @@ void MaelstromRaftNode::on_raft_install_snapshot(const std::string& src, const J
     msg["src"] = node_id_;
     msg["dest"] = src;
     msg["body"] = std::move(resp);
-    send_raw(std::move(msg));
+    send_raw_(std::move(msg));
 }
 
-void MaelstromRaftNode::on_raft_install_snapshot_ok(const std::string&, const Json& body) {
+void MaelstromRaftNode::on_raft_install_snapshot_ok_(const std::string&, const Json& body) {
     std::lock_guard lock(mutex_);
     if (!core_) return;
     const int64_t in_reply_to = body.at("in_reply_to").get<int64_t>();
@@ -912,31 +912,31 @@ std::vector<int64_t> MaelstromRaftNode::send_raft_messages_unlocked(std::vector<
     return sent_ids;
 }
 
-void MaelstromRaftNode::send_raw(Json msg) {
+void MaelstromRaftNode::send_raw_(Json msg) {
     const std::string line = msg.dump();
     std::fwrite(line.data(), 1, line.size(), stdout);
     std::fputc('\n', stdout);
     std::fflush(stdout);
 }
 
-void MaelstromRaftNode::reply_ok(const std::string& dest, int64_t in_reply_to, const std::string& type, Json extra) {
+void MaelstromRaftNode::reply_ok_(const std::string& dest, int64_t in_reply_to, const std::string& type, Json extra) {
     Json body = std::move(extra);
     body["type"] = type;
-    body["msg_id"] = next_msg_id_unlocked();
+    body["msg_id"] = next_msg_id_unlocked_();
     body["in_reply_to"] = in_reply_to;
 
     Json msg = Json::object();
     msg["src"] = node_id_;
     msg["dest"] = dest;
     msg["body"] = std::move(body);
-    send_raw(std::move(msg));
+    send_raw_(std::move(msg));
 }
 
-void MaelstromRaftNode::reply_error(const std::string& dest, int64_t in_reply_to, int32_t code,
+void MaelstromRaftNode::reply_error_(const std::string& dest, int64_t in_reply_to, int32_t code,
                                     const std::string& text) {
     Json body = Json::object();
     body["type"] = "error";
-    body["msg_id"] = next_msg_id_unlocked();
+    body["msg_id"] = next_msg_id_unlocked_();
     body["in_reply_to"] = in_reply_to;
     body["code"] = code;
     body["text"] = text;
@@ -945,23 +945,23 @@ void MaelstromRaftNode::reply_error(const std::string& dest, int64_t in_reply_to
     msg["src"] = node_id_;
     msg["dest"] = dest;
     msg["body"] = std::move(body);
-    send_raw(std::move(msg));
+    send_raw_(std::move(msg));
 }
 
-int64_t MaelstromRaftNode::next_msg_id_unlocked() { return next_msg_id_++; }
+int64_t MaelstromRaftNode::next_msg_id_unlocked_() { return next_msg_id_++; }
 
-ReplicaID MaelstromRaftNode::replica_of(const std::string& node_id) const {
+ReplicaID MaelstromRaftNode::replica_of_(const std::string& node_id) const {
     return ReplicaID{kTableId, kShardIndex, node_to_seq_.at(node_id)};
 }
 
-std::string MaelstromRaftNode::node_of(const ReplicaID& replica_id) const {
+std::string MaelstromRaftNode::node_of_(const ReplicaID& replica_id) const {
     return seq_to_node_.at(replica_id.replica_seq);
 }
 
-PeerMember MaelstromRaftNode::peer_of(const std::string& node_id) const {
+PeerMember MaelstromRaftNode::peer_of_(const std::string& node_id) const {
     PeerMember member;
     member.node_id = node_id;
-    member.replica_id = replica_of(node_id);
+    member.replica_id = replica_of_(node_id);
     member.endpoint = Endpoint{"127.0.0.1", 9000 + member.replica_id.replica_seq};
     return member;
 }
@@ -1006,7 +1006,7 @@ Json MaelstromRaftNode::encode_append_param(const storage::AppendEntriesParam& p
     json["leader_commit"] = param.leader_commit;
     Json entries = Json::array();
     for (const LogEntry& entry : param.entries) {
-        entries.push_back(encode_log_entry(entry));
+        entries.push_back(encode_log_entry_(entry));
     }
     json["entries"] = Json(std::move(entries));
     return json;
@@ -1019,7 +1019,7 @@ storage::AppendEntriesParam MaelstromRaftNode::decode_append_param(const Json& b
     param.prev_log_term = body.at("prev_log_term").get<int64_t>();
     param.leader_commit = body.at("leader_commit").get<int64_t>();
     for (const Json& entry_json : body.at("entries")) {
-        param.entries.push_back(decode_log_entry(entry_json));
+        param.entries.push_back(decode_log_entry_(entry_json));
     }
     return param;
 }
@@ -1046,13 +1046,13 @@ storage::InstallSnapshotParam MaelstromRaftNode::decode_snapshot_param(const Jso
     return param;
 }
 
-std::string MaelstromRaftNode::key_to_string(const Json& key) {
+std::string MaelstromRaftNode::key_to_string_(const Json& key) {
     if (key.is_string()) return key.get<std::string>();
     if (key.is_number()) return std::to_string(key.get<int64_t>());
     return key.dump();
 }
 
-Json MaelstromRaftNode::value_from_string(const std::string& value) {
+Json MaelstromRaftNode::value_from_string_(const std::string& value) {
     if (!value.empty() && (std::isdigit(static_cast<unsigned char>(value[0])) || value[0] == '-')) {
         try {
             size_t pos = 0;
@@ -1064,7 +1064,7 @@ Json MaelstromRaftNode::value_from_string(const std::string& value) {
     return Json(value);
 }
 
-std::string MaelstromRaftNode::value_to_string(const Json& value) {
+std::string MaelstromRaftNode::value_to_string_(const Json& value) {
     if (value.is_null()) return "";
     if (value.is_string()) return value.get<std::string>();
     if (value.is_boolean()) return value.get<bool>() ? "true" : "false";

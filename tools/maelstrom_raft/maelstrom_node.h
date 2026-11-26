@@ -58,19 +58,19 @@ private:
         std::chrono::steady_clock::time_point start{};
     };
 
-    void handle_msg(const Json& msg);
-    void on_init(const std::string& src, const Json& body);
-    void on_write(const std::string& src, const Json& body);
-    void on_read(const std::string& src, const Json& body);
-    void on_cas(const std::string& src, const Json& body);
-    void on_raft_request_vote(const std::string& src, const Json& body);
-    void on_raft_request_vote_ok(const std::string& src, const Json& body);
-    void on_raft_pre_vote(const std::string& src, const Json& body);
-    void on_raft_pre_vote_ok(const std::string& src, const Json& body);
-    void on_raft_append_entries(const std::string& src, const Json& body);
-    void on_raft_append_entries_ok(const std::string& src, const Json& body);
-    void on_raft_install_snapshot(const std::string& src, const Json& body);
-    void on_raft_install_snapshot_ok(const std::string& src, const Json& body);
+    void handle_msg_(const Json& msg);
+    void on_init_(const std::string& src, const Json& body);
+    void on_write_(const std::string& src, const Json& body);
+    void on_read_(const std::string& src, const Json& body);
+    void on_cas_(const std::string& src, const Json& body);
+    void on_raft_request_vote_(const std::string& src, const Json& body);
+    void on_raft_request_vote_ok_(const std::string& src, const Json& body);
+    void on_raft_pre_vote_(const std::string& src, const Json& body);
+    void on_raft_pre_vote_ok_(const std::string& src, const Json& body);
+    void on_raft_append_entries_(const std::string& src, const Json& body);
+    void on_raft_append_entries_ok_(const std::string& src, const Json& body);
+    void on_raft_install_snapshot_(const std::string& src, const Json& body);
+    void on_raft_install_snapshot_ok_(const std::string& src, const Json& body);
 
     Status drive_effects(storage::RaftEffects effects, std::vector<int64_t>* sent_msg_ids = nullptr);
     void apply_committed_unlocked();
@@ -81,14 +81,14 @@ private:
     void reply_read_value_unlocked(const PendingRead& read);
     std::vector<int64_t> send_raft_messages_unlocked(std::vector<storage::RaftMessage> messages);
 
-    void send_raw(Json msg);
-    void reply_ok(const std::string& dest, int64_t in_reply_to, const std::string& type, Json extra = Json::object());
-    void reply_error(const std::string& dest, int64_t in_reply_to, int32_t code, const std::string& text);
+    void send_raw_(Json msg);
+    void reply_ok_(const std::string& dest, int64_t in_reply_to, const std::string& type, Json extra = Json::object());
+    void reply_error_(const std::string& dest, int64_t in_reply_to, int32_t code, const std::string& text);
 
-    int64_t next_msg_id_unlocked();
-    ReplicaID replica_of(const std::string& node_id) const;
-    std::string node_of(const ReplicaID& replica_id) const;
-    PeerMember peer_of(const std::string& node_id) const;
+    int64_t next_msg_id_unlocked_();
+    ReplicaID replica_of_(const std::string& node_id) const;
+    std::string node_of_(const ReplicaID& replica_id) const;
+    PeerMember peer_of_(const std::string& node_id) const;
 
     Json encode_log_entry(const LogEntry& entry) const;
     LogEntry decode_log_entry(const Json& json) const;
@@ -97,9 +97,9 @@ private:
     Json encode_snapshot_param(const storage::InstallSnapshotParam& param) const;
     storage::InstallSnapshotParam decode_snapshot_param(const Json& body) const;
 
-    static std::string key_to_string(const Json& key);
-    static Json value_from_string(const std::string& value);
-    static std::string value_to_string(const Json& value);
+    static std::string key_to_string_(const Json& key);
+    static Json value_from_string_(const std::string& value);
+    static std::string value_to_string_(const Json& value);
 
     std::string data_root_;
     std::string node_id_;
