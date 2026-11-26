@@ -15,7 +15,6 @@
 #include "common/model/model.h"
 #include "common/proto/codec.h"
 #include "common/status.h"
-#include "storage/replica/replica.h"
 
 namespace adviskv::storage {
 
@@ -121,8 +120,7 @@ Status NodeAgent::heartbeat_once_() {
 
     for (const auto& expected_pb : response.expects()) {
         ExpectedReplica instruction;
-        RETURN_IF_INVALID_CONDITION(codec::decode(expected_pb, instruction),
-                                    "heartbeat expected replica is not valid")
+        RETURN_IF_INVALID_CONDITION(codec::decode(expected_pb, instruction), "heartbeat expected replica is not valid")
         Status apply_status = apply_expected_replica_(instruction);
         if (apply_status.fail()) {
             if (apply_status.code() == StatusCode::RETRY_ERROR) {
@@ -226,17 +224,13 @@ Status NodeAgent::apply_expected_replica_(const ExpectedReplica& expect) {
 }
 
 Optional<ReplicaID> NodeAgent::find_local_leader_replica_(const ShardID& shard_id) const {
-    std::vector<ReplicaPtr>&& replicas = conf_.replica_ops.list_replicas();
-    for (const ReplicaPtr& replica : replicas) {
-        if (replica == nullptr) {
-            LOG_WARN("[NodeAgent] find_local_leader_replica, replica is nullptr, shard_id:{}", shard_id.to_string());
+    std::vector<ReplicaView> replicas = conf_.replica_ops.list_replica_views();
+    for (const ReplicaView& replica : replicas) {
+        if (replica.shard_id != shard_id) {
             continue;
         }
-        if (replica->get_shard_id() != shard_id) {
-            continue;
-        }
-        if (replica->get_role() == ReplicaRole::LEADER) {
-            return replica->get_replica_id();
+        if (replica.role == ReplicaRole::LEADER) {
+            return replica.replica_id;
         }
     }
     return std::nullopt;
@@ -262,20 +256,17 @@ meta_rpc::HeartbeatRequest NodeAgent::make_heartbeat_request_() const {
     request.set_resource_pool(conf_.resource_pool);
     request.set_dc(conf_.dc);
 
-    std::vector<ReplicaPtr>&& replicas = conf_.replica_ops.list_replicas();
-    for (ReplicaPtr& replica : replicas) {
-        if (replica == nullptr) {
-            continue;
-        }
-        ReplicaID replica_id = replica->get_replica_id();
-        ReplicaRole role = replica->get_role();
+    std::vector<ReplicaView> replicas = conf_.replica_ops.list_replica_views();
+    for (const ReplicaView& replica : replicas) {
+        ReplicaID replica_id = replica.replica_id;
+        ReplicaRole role = replica.role;
         auto* info = request.add_replica_info_list();
         codec::encode(replica_id, *info->mutable_replica_id());
         info->set_role(static_cast<int32_t>(role));
-        info->set_status(static_cast<int32_t>(replica->get_status()));
-        info->set_term(replica->current_term());
+        info->set_status(static_cast<int32_t>(replica.status));
+        info->set_term(replica.current_term);
         if (role == ReplicaRole::LEADER) {
-            for (const RaftMember& member : replica->get_raft_members()) {
+            for (const RaftMember& member : replica.members) {
                 codec::encode(member, *info->add_full_membership());
             }
         }

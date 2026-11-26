@@ -15,11 +15,11 @@
 #include "common/log.h"
 #include "common/metrics/metrics.h"
 #include "common/model/model.h"
-#include "common/proto/codec.h"
 #include "common/status.h"
 #include "storage.pb.h"
 #include "storage/model/param.h"
-#include "storage/replica/replica.h"
+#include "storage/proto/codec.h"
+#include "storage/replica/replica_manager.h"
 
 namespace adviskv::storage {
 namespace {
@@ -60,9 +60,8 @@ Status check_test_api_enabled() {
     return Status::ERROR("enable_test_api is false");
 }
 
-
-Optional<ReplicaPtr> resolve_replica(const ReplicaManager* replica_manager, const pb::ReplicaID& replica_id_pb,
-                                     Status& out_status) {
+Optional<ReplicaID> resolve_replica(const ReplicaManager* replica_manager, const pb::ReplicaID& replica_id_pb,
+                                    Status& out_status) {
     if (replica_manager == nullptr) {
         out_status = Status{StatusCode::REPLICA_MANAGER_NOT_FOUND, "replica manager not found"};
         return std::nullopt;
@@ -72,12 +71,7 @@ Optional<ReplicaPtr> resolve_replica(const ReplicaManager* replica_manager, cons
         out_status = Status::INVALID_ARGUMENT("replica_id is not valid");
         return std::nullopt;
     }
-    ReplicaPtr replica = replica_manager->get_replica_by_id(replica_id);
-    if (!replica) {
-        out_status = Status{StatusCode::REPLICA_NOT_FOUND, "replica not found"};
-        return std::nullopt;
-    }
-    return replica;
+    return replica_id;
 }
 
 }  // namespace
@@ -97,18 +91,16 @@ grpc::Status StorageServiceImpl::Put(grpc::ServerContext* context, const rpc::Pu
         codec::status_to_base_rsp(response, status);
         return grpc::Status::OK;
     }
-    ReplicaPtr& replica = *resolved;
+    const ReplicaID replica_id = *resolved;
 
-    // replica内部执行put操作
     PutParam param{request->key(), request->value(), request->request_id()};
-    status = replica->put(param);
+    status = replica_manager_->put(replica_id, param);
 
     if (!status.ok()) {
         LOG_WARN(
                 "replica put failed, table_id = {}, shard_id = {}, key = {}, value "
                 "= {}, msg = {}",
-                replica->get_replica_id().table_id, replica->get_replica_id().shard_index, request->key(),
-                request->value(), status.msg());
+                replica_id.table_id, replica_id.shard_index, request->key(), request->value(), status.msg());
     }
 
     codec::status_to_base_rsp(response, status);
@@ -130,17 +122,17 @@ grpc::Status StorageServiceImpl::Cas(grpc::ServerContext* context, const rpc::Ca
         codec::status_to_base_rsp(response, status);
         return grpc::Status::OK;
     }
-    ReplicaPtr& replica = *resolved;
+    const ReplicaID replica_id = *resolved;
 
     CasParam param{request->key(), request->expected(), request->value(), request->request_id()};
-    status = replica->cas(param);
+    status = replica_manager_->cas(replica_id, param);
 
     if (!status.ok()) {
         LOG_WARN(
                 "replica cas failed, table_id = {}, shard_id = {}, key = {}, expected = {}, value "
                 "= {}, msg = {}",
-                replica->get_replica_id().table_id, replica->get_replica_id().shard_index, request->key(),
-                request->expected(), request->value(), status.msg());
+                replica_id.table_id, replica_id.shard_index, request->key(), request->expected(), request->value(),
+                status.msg());
     }
 
     codec::status_to_base_rsp(response, status);
@@ -158,19 +150,18 @@ grpc::Status StorageServiceImpl::Get(grpc::ServerContext* context, const rpc::Ge
         codec::status_to_base_rsp(response, status);
         return grpc::Status::OK;
     }
-    ReplicaPtr& replica = *resolved;
+    const ReplicaID replica_id = *resolved;
 
     GetParam param{request->key()};
     Value value;
 
-    status = replica->get(param, value);
+    status = replica_manager_->get(replica_id, param, value);
 
     if (!status.ok()) {
         LOG_WARN(
                 "replica get failed, table_id = {}, shard_id = {}, key = {}, msg = "
                 "{}",
-                replica->get_replica_id().table_id, replica->get_replica_id().shard_index, request->key(),
-                status.msg());
+                replica_id.table_id, replica_id.shard_index, request->key(), status.msg());
     }
     codec::status_to_base_rsp(response, status);
     if (status.fail()) {
@@ -196,16 +187,15 @@ grpc::Status StorageServiceImpl::Delete(grpc::ServerContext* context, const rpc:
         codec::status_to_base_rsp(response, status);
         return grpc::Status::OK;
     }
-    ReplicaPtr& replica = *resolved;
+    const ReplicaID replica_id = *resolved;
 
-    status = replica->del(DelParam{request->key(), request->request_id()});
+    status = replica_manager_->del(replica_id, DelParam{request->key(), request->request_id()});
 
     if (!status.ok()) {
         LOG_WARN(
                 "replica delete failed, table_id = {}, shard_id = {}, key = {}, "
                 "msg = {}",
-                replica->get_replica_id().table_id, replica->get_replica_id().shard_index, request->key(),
-                status.msg());
+                replica_id.table_id, replica_id.shard_index, request->key(), status.msg());
     }
 
     codec::status_to_base_rsp(response, status);
@@ -298,7 +288,7 @@ grpc::Status StorageServiceImpl::GetReplicaInfo(grpc::ServerContext* context, co
         codec::status_to_base_rsp(response, Status::INVALID_ARGUMENT("replica_id is not valid"));
         return grpc::Status::OK;
     }
-    ReplicaPtr replica = replica_manager_->get_replica_by_id(replica_id);
+    auto replica = replica_manager_->get_replica_view(replica_id);
     if (!replica) {
         response->set_exists(false);
         codec::status_to_base_rsp(response, Status::OK());
@@ -307,10 +297,10 @@ grpc::Status StorageServiceImpl::GetReplicaInfo(grpc::ServerContext* context, co
 
     response->set_exists(true);
     auto* info = response->mutable_replica();
-    codec::encode(replica->get_replica_id(), *info->mutable_replica_id());
-    info->set_role(static_cast<int32_t>(replica->get_role()));
-    info->set_status(static_cast<int32_t>(replica->get_status()));
-    info->set_term(replica->current_term());
+    codec::encode(replica->replica_id, *info->mutable_replica_id());
+    info->set_role(static_cast<int32_t>(replica->role));
+    info->set_status(static_cast<int32_t>(replica->status));
+    info->set_term(replica->current_term);
     codec::encode(Endpoint{CONF_GET_STR("ip"), CONF_GET_INT("port")}, *info->mutable_endpoint());
     codec::status_to_base_rsp(response, Status::OK());
     return grpc::Status::OK;
@@ -324,49 +314,27 @@ grpc::Status StorageServiceImpl::RequestVote(grpc::ServerContext* context, const
         codec::status_to_base_rsp(response, Status{StatusCode::REPLICA_MANAGER_NOT_FOUND, "replica manager not found"});
         return grpc::Status::OK;
     }
-    ReplicaID replica_id;
-    if (!codec::decode(request->to(), replica_id)) {
-        codec::status_to_base_rsp(response, Status::INVALID_ARGUMENT("to replica_id is not valid"));
-        return grpc::Status::OK;
-    }
-    ReplicaID from_replica_id;
-    if (!codec::decode(request->from(), from_replica_id)) {
-        codec::status_to_base_rsp(response, Status::INVALID_ARGUMENT("from replica_id is not valid"));
-        return grpc::Status::OK;
-    }
-
-    LOG_DEBUG(
-            "[StorageService] RequestVote request, from:{}, to:{}, term:{}, last_log_index:{}, last_log_term:{}",
-            from_replica_id.to_string(), replica_id.to_string(), request->term(), request->last_log_index(),
-            request->last_log_term());
-
-    ReplicaPtr&& replica = replica_manager_->get_replica_by_id(replica_id);
-    if (!replica) {
-        LOG_WARN("[StorageService] RequestVote target replica not found, from:{}, to:{}, term:{}",
-                 from_replica_id.to_string(), replica_id.to_string(), request->term());
-        codec::status_to_base_rsp(response, Status{StatusCode::REPLICA_NOT_FOUND, "target replica not found"});
-        return grpc::Status::OK;
-    }
     RequestVoteParam param;
-    param.from_replica_id = from_replica_id;
-    param.to_replica_id = replica_id;
-    param.term = request->term();
-    param.last_log_index = request->last_log_index();
-    param.last_log_term = request->last_log_term();
+    Status status = codec::decode(*request, param);
+    if (status.fail()) {
+        codec::status_to_base_rsp(response, status);
+        return grpc::Status::OK;
+    }
+
+    LOG_DEBUG("[StorageService] RequestVote request, from:{}, to:{}, term:{}, last_log_index:{}, last_log_term:{}",
+              param.from_replica_id.to_string(), param.to_replica_id.to_string(), param.term, param.last_log_index,
+              param.last_log_term);
 
     RequestVoteResult result;
-    Status status = replica->handle_request_vote(param, result);
+    status = replica_manager_->handle_request_vote(param.to_replica_id, param, result);
 
     codec::status_to_base_rsp(response, status);
-    if (status.ok()) {
-        response->set_term(result.term);
-        response->set_vote_granted(result.vote_granted);
-    }
+    if (status.ok()) codec::encode(result, *response);
     LOG_DEBUG(
             "[StorageService] RequestVote response, from:{}, to:{}, request_term:{}, response_term:{}, "
             "vote_granted:{}, status:{}",
-            from_replica_id.to_string(), replica_id.to_string(), param.term, result.term, result.vote_granted,
-            status.to_string());
+            param.from_replica_id.to_string(), param.to_replica_id.to_string(), param.term, result.term,
+            result.vote_granted, status.to_string());
 
     return grpc::Status::OK;
 }
@@ -379,49 +347,27 @@ grpc::Status StorageServiceImpl::PreVote(grpc::ServerContext* context, const rpc
         codec::status_to_base_rsp(response, Status{StatusCode::REPLICA_MANAGER_NOT_FOUND, "replica manager not found"});
         return grpc::Status::OK;
     }
-    ReplicaID replica_id;
-    if (!codec::decode(request->to(), replica_id)) {
-        codec::status_to_base_rsp(response, Status::INVALID_ARGUMENT("to replica_id is not valid"));
-        return grpc::Status::OK;
-    }
-    ReplicaID from_replica_id;
-    if (!codec::decode(request->from(), from_replica_id)) {
-        codec::status_to_base_rsp(response, Status::INVALID_ARGUMENT("from replica_id is not valid"));
-        return grpc::Status::OK;
-    }
-
-    LOG_DEBUG(
-            "[StorageService] PreVote request, from:{}, to:{}, term:{}, last_log_index:{}, last_log_term:{}",
-            from_replica_id.to_string(), replica_id.to_string(), request->term(), request->last_log_index(),
-            request->last_log_term());
-
-    ReplicaPtr&& replica = replica_manager_->get_replica_by_id(replica_id);
-    if (!replica) {
-        LOG_WARN("[StorageService] PreVote target replica not found, from:{}, to:{}, term:{}",
-                 from_replica_id.to_string(), replica_id.to_string(), request->term());
-        codec::status_to_base_rsp(response, Status{StatusCode::REPLICA_NOT_FOUND, "target replica not found"});
-        return grpc::Status::OK;
-    }
     PreVoteParam param;
-    param.from_replica_id = from_replica_id;
-    param.to_replica_id = replica_id;
-    param.term = request->term();
-    param.last_log_index = request->last_log_index();
-    param.last_log_term = request->last_log_term();
+    Status status = codec::decode(*request, param);
+    if (status.fail()) {
+        codec::status_to_base_rsp(response, status);
+        return grpc::Status::OK;
+    }
+
+    LOG_DEBUG("[StorageService] PreVote request, from:{}, to:{}, term:{}, last_log_index:{}, last_log_term:{}",
+              param.from_replica_id.to_string(), param.to_replica_id.to_string(), param.term, param.last_log_index,
+              param.last_log_term);
 
     PreVoteResult result;
-    Status status = replica->handle_pre_vote(param, result);
+    status = replica_manager_->handle_pre_vote(param.to_replica_id, param, result);
 
     codec::status_to_base_rsp(response, status);
-    if (status.ok()) {
-        response->set_term(result.term);
-        response->set_vote_granted(result.vote_granted);
-    }
+    if (status.ok()) codec::encode(result, *response);
     LOG_DEBUG(
             "[StorageService] PreVote response, from:{}, to:{}, request_term:{}, response_term:{}, "
             "vote_granted:{}, status:{}",
-            from_replica_id.to_string(), replica_id.to_string(), param.term, result.term, result.vote_granted,
-            status.to_string());
+            param.from_replica_id.to_string(), param.to_replica_id.to_string(), param.term, result.term,
+            result.vote_granted, status.to_string());
 
     return grpc::Status::OK;
 }
@@ -439,44 +385,17 @@ grpc::Status StorageServiceImpl::AppendEntries(grpc::ServerContext* context, con
         codec::status_to_base_rsp(response, Status{StatusCode::REPLICA_MANAGER_NOT_FOUND, "replica manager not found"});
         return grpc::Status::OK;
     }
-    ReplicaID replica_id;
-    if (!codec::decode(request->to(), replica_id)) {
-        codec::status_to_base_rsp(response, Status::INVALID_ARGUMENT("to replica_id is not valid"));
-        return grpc::Status::OK;
-    }
-
-    ReplicaPtr&& replica = replica_manager_->get_replica_by_id(replica_id);
-    if (!replica) {
-        ADVISKV_METRICS_COUNTER("storage_raft_append_entries_handler_replica_not_found");
-        codec::status_to_base_rsp(response, Status{StatusCode::REPLICA_NOT_FOUND, "target replica not found"});
-        return grpc::Status::OK;
-    }
-
     AppendEntriesParam param;
-    if (!codec::decode(request->from(), param.from_replica_id)) {
-        codec::status_to_base_rsp(response, Status::INVALID_ARGUMENT("from replica_id is not valid"));
+    Status status = codec::decode(*request, param);
+    if (status.fail()) {
+        codec::status_to_base_rsp(response, status);
         return grpc::Status::OK;
-    }
-    param.to_replica_id = replica_id;
-    param.term = request->term();
-    param.prev_log_index = request->prev_log_index();
-    param.prev_log_term = request->prev_log_term();
-    param.leader_commit = request->leader_commit();
-    for (const pb::LogEntry& one : request->entries()) {
-        LogEntry entry;
-        if (!codec::decode(one, entry)) {
-            codec::status_to_base_rsp(response, Status::INVALID_ARGUMENT("invalid log entry"));
-            return grpc::Status::OK;
-        }
-        param.entries.push_back(std::move(entry));
     }
 
     AppendEntriesResult result;
-    Status status = replica->handle_append_entries(param, result);
+    status = replica_manager_->handle_append_entries(param.to_replica_id, param, result);
     codec::status_to_base_rsp(response, status);
-    response->set_success(result.success);
-    response->set_term(result.term);
-    response->set_last_log_index(result.last_log_index);
+    codec::encode(result, *response);
     return grpc::Status::OK;
 }
 
@@ -490,40 +409,18 @@ grpc::Status StorageServiceImpl::InstallSnapshot(grpc::ServerContext* context,
         return grpc::Status::OK;
     }
 
-    ReplicaID replica_id;
-    if (!codec::decode(request->to(), replica_id)) {
-        codec::status_to_base_rsp(response, Status::INVALID_ARGUMENT("to replica_id is not valid"));
-        return grpc::Status::OK;
-    }
-
-    ReplicaPtr&& replica = replica_manager_->get_replica_by_id(replica_id);
-    if (!replica) {
-        codec::status_to_base_rsp(response, Status{StatusCode::REPLICA_NOT_FOUND, "target replica not found"});
-        return grpc::Status::OK;
-    }
-
     InstallSnapshotParam param;
-    if (!codec::decode(request->from(), param.from_replica_id)) {
-        codec::status_to_base_rsp(response, Status::INVALID_ARGUMENT("from replica_id is not valid"));
+    Status status = codec::decode(*request, param);
+    if (status.fail()) {
+        codec::status_to_base_rsp(response, status);
         return grpc::Status::OK;
     }
-    param.to_replica_id = replica_id;
-    param.term = request->term();
-    param.snapshot_index = request->apply_index();
-    param.snapshot_term = request->apply_term();
-    param.offset = request->offset();
-    param.data = request->data();
-    param.done = request->done();
 
-    Status status = replica->handle_install_snapshot(param);
+    InstallSnapshotResult result;
+    status = replica_manager_->handle_install_snapshot(param.to_replica_id, param, result);
 
-    codec::status_to_base_rsp(response, status);
-    response->set_term(replica->current_term());
-    response->set_snapshot_watermark(0);
-
-    if (status.ok()) {
-        response->set_snapshot_watermark(std::max(param.snapshot_index, replica->snapshot_index()));
-    }
+    result.status = status;
+    codec::encode(result, *response);
     if (status.fail()) {
         LOG_WARN("replica handle install snapshot failed, status:{}", status.to_string());
     }
@@ -551,23 +448,18 @@ grpc::Status StorageServiceImpl::TestGetReplicaState(grpc::ServerContext* contex
             request->table_id(),
             request->shard_index(),
     };
-    ReplicaPtr&& replica = replica_manager_->get_replica_by_shard(shard_id);
+    auto replica = replica_manager_->get_replica_view_by_shard(shard_id);
     if (!replica) {
         response->set_exists(false);
         codec::status_to_base_rsp(response, Status::ERROR("replica not found"));
         return grpc::Status::OK;
     }
 
-    Replica::ReplicaStateForTest res;
-    Status status = replica->get_replica_state_for_test(res);
-    if (status.fail()) {
-        codec::status_to_base_rsp(response, status);
-        return grpc::Status::OK;
-    }
-    codec::status_to_base_rsp(response, status);
+    const ReplicaView& res = *replica;
+    codec::status_to_base_rsp(response, Status::OK());
     response->set_exists(true);
-    response->set_role(static_cast<int32_t>(replica->get_role()));
-    response->set_status(static_cast<int32_t>(replica->get_status()));
+    response->set_role(static_cast<int32_t>(replica->role));
+    response->set_status(static_cast<int32_t>(replica->status));
     response->set_current_term(res.current_term);
     response->set_commit_index(res.commit_index);
     response->set_last_applied(res.last_applied);

@@ -21,6 +21,16 @@ struct WriteProposal {
     Value value;
     Value expected;
     std::string request_id;
+
+    LogEntry to_log_entry() const {
+        LogEntry entry;
+        entry.op_type = op;
+        entry.key = key;
+        entry.value = value;
+        entry.expected = expected;
+        entry.request_id = request_id;
+        return entry;
+    }
 };
 
 struct WriteRequest {

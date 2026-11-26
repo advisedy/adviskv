@@ -59,8 +59,6 @@ ApplyResult KvStateMachine::apply(const LogEntry& entry) {
         RequestRecord existing;
         if (request_history_.find(entry.request_id, existing).ok()) {
             ADVISKV_METRICS_COUNTER("storage_state_machine_apply_request_id_skipped");
-            apply_term_ = entry.term;
-            apply_index_ = entry.index;
             ADVISKV_METRICS_COUNTER("storage_state_machine_apply_success");
             Status op_status = existing.matches(entry)
                                        ? existing.apply_status
@@ -129,53 +127,24 @@ ApplyResult KvStateMachine::apply(const LogEntry& entry) {
             ADVISKV_METRICS_COUNTER("storage_state_machine_request_record_insert");
         }
     }
-
-    apply_term_ = entry.term;
-    apply_index_ = entry.index;
     ADVISKV_METRICS_COUNTER("storage_state_machine_apply_success");
     return ApplyResult{Status::OK(), std::move(op_status)};
 }
 
-void KvStateMachine::advance_applied(LogIndex index, Term term) {
-    apply_index_ = index;
-    apply_term_ = term;
-}
-
-Status KvStateMachine::restore(const SnapshotHeaderPtr& snap, const KvForEach& for_each_kv,
-                               const RequestForEach& for_each_request) {
-    if (!snap) {
-        return Status{StatusCode::ERROR, "snapshot is nullptr"};
+Status KvStateMachine::restore(const SnapshotData& snapshot) {
+    if (!engine_) return Status::ERROR("engine is nullptr");
+    for (const auto& record : snapshot.request_records) {
+        if (record.request_id.empty()) return Status::INVALID_ARGUMENT("snapshot contains an empty request_id");
     }
-    if (!engine_) {
-        return Status{StatusCode::ERROR, "engine is nullptr"};
-    }
-
-    engine_->clear();
+    RETURN_IF_INVALID_STATUS(engine_->clear())
     request_history_.clear();
-
-    if (for_each_kv) {
-        RETURN_IF_INVALID_STATUS(
-                for_each_kv([this](const Key& key, const Value& value) -> Status { return engine_->put(key, value); }))
+    for (const auto& kv : snapshot.kvs) {
+        RETURN_IF_INVALID_STATUS(engine_->put(kv.first, kv.second))
     }
-
-    if (for_each_request) {
-        RETURN_IF_INVALID_STATUS(for_each_request([this](const RequestRecord& record) -> Status {
-            if (record.request_id.empty()) {
-                return Status::INVALID_ARGUMENT("snapshot contains an empty request_id");
-            }
-            request_history_.upsert(record);
-            return Status::OK();
-        }))
-    }
-
-    apply_index_ = snap->apply_index;
-    apply_term_ = snap->apply_term;
+    for (const auto& record : snapshot.request_records)
+        request_history_.upsert(record);
     return Status::OK();
 }
-
-LogIndex KvStateMachine::apply_index() const { return apply_index_; }
-
-Term KvStateMachine::apply_term() const { return apply_term_; }
 
 Status KvStateMachine::get(const Key& key, Value& value) const { return engine_->get(key, value); }
 
@@ -187,20 +156,11 @@ Status KvStateMachine::capture_snapshot(SnapshotData& snapshot) const {
     }
 
     SnapshotData data;
-    data.header.apply_index = apply_index_;
-    data.header.apply_term = apply_term_;
     data.kvs = engine_->dump_all();
     data.request_records = request_history_.dump_all();
 
     snapshot = std::move(data);
     return Status::OK();
-}
-
-Status KvStateMachine::for_each_kv(const std::function<Status(const Key&, const Value&)>& fn) const {
-    if (!engine_) {
-        return Status{StatusCode::ERROR, "engine is nullptr"};
-    }
-    return engine_->for_each_kv(fn);
 }
 
 Status KvStateMachine::find_request(const std::string& request_id, RequestRecord& record) const {

@@ -1,6 +1,5 @@
 #include <optional>
 #include <utility>
-#include <variant>
 
 #include "common/define.h"
 #include "common/log.h"
@@ -12,98 +11,74 @@
 
 namespace adviskv::storage {
 
-/*
-
-写链路:
-在执行写操作之后就加入自己的log_entries，然后广播所有follower，
-
-（flush_message）
-然后replica会执行自己产生的message，去实际的发送给别的replica
-然后replica接收到了返回来的消息，并且把结果返回给raft_node。
-结果返回给raft_node后，raft_node会处理对应的内容:
-例如如果是日志复制的回复的话，就可以更新对应的match_idx。
-
-然后replica侧调用apply_committed_entries，去apply到状态机上。同时也会更新raft_node的last_apply_
-
-*/
-LogIndex RaftCore::append_new_entry(const ProposeParam& param, RaftEffects& effects) {
-    LogIndex new_index = raft_log_.append_new_entry(election_.current_term(), param);
-    const LogEntry* entry = raft_log_.entry_at(new_index);
-    if (entry != nullptr) {  // TODO111
-        effects.entries_to_append.push_back(*entry);
+LogIndex RaftCore::append_entry_(LogEntry entry, RaftEffects& effects) {
+    LogIndex new_index = raft_log_.append_entry(election_.current_term(), std::move(entry));
+    const LogEntry* stored = raft_log_.entry_at(new_index);
+    if (stored != nullptr) {
+        effects.entries_to_append.push_back(*stored);
     }
     return new_index;
 }
 
-Status RaftCore::validate_proposal(const ProposeParam& param) const {
-    if (const auto* write = std::get_if<WriteProposal>(&param.payload)) {
-        if (!is_kv_write_op(write->op)) {
-            return Status::INVALID_ARGUMENT("invalid write proposal op");
-        }
-        return Status::OK();
+Status RaftCore::propose_config_entry_(LogEntry entry, RaftEffects& effects) {
+    RETURN_IF_INVALID_STATUS(ensure_writable_leader_())
+    append_entry_(std::move(entry), effects);
+    broadcast_append_entries_(effects);
+    if (election_.is_leader() && membership_.has_quorum(1)) {
+        try_update_commit_index_(effects);
     }
-    if (const auto* noop = std::get_if<NoopProposal>(&param.payload)) {
-        UNUSED(noop);
-        return Status::OK();
-    }
-    if (const auto* config = std::get_if<ConfigChangeProposal>(&param.payload)) {
-        if (!is_config_change_op(config->op)) {
-            return Status::INVALID_ARGUMENT("invalid config change op");
-        }
-        return Status::OK();
-    }
-    return Status::INVALID_ARGUMENT("unknown proposal type");
+    return Status::OK();
 }
 
-std::pair<Status, LogIndex> RaftCore::propose(const ProposeParam& param, RaftEffects& effects) {
+std::pair<Status, LogIndex> RaftCore::propose(const WriteProposal& proposal, RaftEffects& effects) {
     Status leader_status = ensure_writable_leader_();
     if (leader_status.fail()) return {leader_status, -1};
 
-    Status validate_status = validate_proposal(param);
-    if (validate_status.fail()) return {validate_status, -1};
+    if (!is_kv_write_op(proposal.op)) {
+        return {Status::INVALID_ARGUMENT("invalid write proposal op"), -1};
+    }
 
-    LogIndex new_commit_idx = append_new_entry(param, effects);
+    LogIndex new_index = append_entry_(proposal.to_log_entry(), effects);
     broadcast_append_entries_(effects);
 
-    if (election_.is_leader() and membership_.has_quorum(1)) {
+    if (election_.is_leader() && membership_.has_quorum(1)) {
         try_update_commit_index_(effects);
     }
 
-    return {Status::OK(), new_commit_idx};
+    return {Status::OK(), new_index};
 }
 
-std::vector<std::pair<Status, LogIndex>> RaftCore::propose_batch(const std::vector<ProposeParam>& params,
+std::vector<std::pair<Status, LogIndex>> RaftCore::propose_batch(const std::vector<WriteProposal>& proposals,
                                                                  RaftEffects& effects) {
     std::vector<std::pair<Status, LogIndex>> results;
-    if (params.empty()) {
+    if (proposals.empty()) {
         return results;
     }
 
-    results.reserve(params.size());
+    results.reserve(proposals.size());
 
     if (Status leader_status = ensure_writable_leader_(); leader_status.fail()) {
-        for (size_t i = 0; i < params.size(); i++) {
+        for (size_t i = 0; i < proposals.size(); i++) {
             results.emplace_back(leader_status, -1);
         }
         return results;
     }
 
     bool append_flag = false;
-    for (const ProposeParam& param : params) {
-        Status validate_status = validate_proposal(param);
-        if (validate_status.fail()) {
-            results.emplace_back(validate_status, -1);
+    for (const WriteProposal& proposal : proposals) {
+        if (!is_kv_write_op(proposal.op)) {
+            results.emplace_back(Status::INVALID_ARGUMENT("invalid write proposal op"), -1);
             continue;
         }
 
-        LogIndex new_index = append_new_entry(param, effects);
+        LogIndex new_index = append_entry_(proposal.to_log_entry(), effects);
         results.emplace_back(Status::OK(), new_index);
         append_flag = true;
     }
 
     if (append_flag) {
         broadcast_append_entries_(effects);
-        if (election_.is_leader() and membership_.has_quorum(1)) {
+        if (election_.is_leader() && membership_.has_quorum(1)) {
             try_update_commit_index_(effects);
         }
     }
@@ -371,7 +346,10 @@ Status RaftCore::ensure_add_learner(const PeerMember& member, RaftEffects& effec
 
         return Status::RETRY_ERROR("another config change is in progress");
     }
-    return propose(ProposeParam::add_learner(member), effects).first;
+    LogEntry entry;
+    entry.op_type = WriteOpType::ADD_LEARNER;
+    entry.config_member = member;
+    return propose_config_entry_(std::move(entry), effects);
 }
 
 Status RaftCore::ensure_remove_member(const ReplicaID& replica_id, RaftEffects& effects) {
@@ -386,11 +364,12 @@ Status RaftCore::ensure_remove_member(const ReplicaID& replica_id, RaftEffects& 
         }
         return Status::RETRY_ERROR("another config change is in progress");
     }
-    return propose(ProposeParam::remove_member(replica_id), effects).first;
+    LogEntry entry;
+    entry.op_type = WriteOpType::REMOVE_MEMBER;
+    entry.config_replica_id = replica_id;
+    return propose_config_entry_(std::move(entry), effects);
 }
 
-// 当接收到了follower的消息时触发
-// 如果一个learner追上了最新的last_log_index的话，就可以升级成voter
 void RaftCore::maybe_promote_ready_learner_(RaftEffects& effects) {
     if (ensure_writable_leader_().fail()) return;
     if (has_unapplied_config_entry_()) return;
@@ -400,7 +379,10 @@ void RaftCore::maybe_promote_ready_learner_(RaftEffects& effects) {
         if (!replication_.match_index_at_least(learner.replica_id, target_index)) {
             continue;
         }
-        UNUSED(propose(ProposeParam::promote_voter(learner.replica_id), effects));
+        LogEntry entry;
+        entry.op_type = WriteOpType::PROMOTE_VOTER;
+        entry.config_replica_id = learner.replica_id;
+        UNUSED(propose_config_entry_(std::move(entry), effects));
         return;
     }
 }

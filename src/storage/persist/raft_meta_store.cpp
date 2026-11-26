@@ -8,8 +8,7 @@
 
 namespace adviskv::storage {
 
-RaftMetaStore::RaftMetaStore(std::string raft_meta_path, std::string dir_path)
-        : raft_meta_path_(std::move(raft_meta_path)), dir_path_(std::move(dir_path)) {}
+RaftMetaStore::RaftMetaStore(std::string raft_meta_path) : raft_meta_path_(std::move(raft_meta_path)) {}
 
 Status RaftMetaStore::save(const RaftMeta& meta) {
     return File::atomic_replace(raft_meta_path_, [&meta](const File& file) {

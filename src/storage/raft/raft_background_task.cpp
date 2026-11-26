@@ -8,11 +8,7 @@ namespace adviskv::storage {
 RaftTickTask::RaftTickTask(ReplicaManager* manager) : BackgroundTask(), manager_(manager) {}
 
 void RaftTickTask::run() {
-    std::vector<ReplicaPtr>&& replicas = manager_->get_replicas();
-    for (ReplicaPtr& replica : replicas) {
-        if (!replica) continue;
-        replica->on_tick();
-    }
+    manager_->tick();
 }
 
 }  // namespace adviskv::storage

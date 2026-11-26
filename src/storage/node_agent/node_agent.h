@@ -16,19 +16,19 @@
 #include "common/proto/codec.h"
 #include "common/status.h"
 #include "meta.grpc.pb.h"
-#include "storage/replica/replica.h"
+#include "storage/replica/replica_manager.h"
 
 namespace adviskv::storage {
 
 struct NodeAgentReplicaOps {
-    std::function<std::vector<ReplicaPtr>()> list_replicas;
+    std::function<std::vector<ReplicaView>()> list_replica_views;
     std::function<Status(const ReplicaInitParam&)> create_replica;
     std::function<Status(const ReplicaID&)> delete_replica;
     std::function<Status(const ReplicaID&, const PeerMember&)> add_member;
     std::function<Status(const ReplicaID&, const ReplicaID&)> remove_member;
 
     Status validate() const {
-        RETURN_IF_INVALID_CONDITION(to<bool>(list_replicas), "list_replicas callback is empty")
+        RETURN_IF_INVALID_CONDITION(to<bool>(list_replica_views), "list_replica_views callback is empty")
         RETURN_IF_INVALID_CONDITION(to<bool>(create_replica), "create_replica callback is empty")
         RETURN_IF_INVALID_CONDITION(to<bool>(delete_replica), "delete_replica callback is empty")
         RETURN_IF_INVALID_CONDITION(to<bool>(add_member), "add_member callback is empty")

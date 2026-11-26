@@ -94,15 +94,12 @@ Status verify_snapshot_file(const File& file, SnapshotTrailer& trailer) {
 SnapshotStore::SnapshotStore(std::string snapshot_path, std::string dir_path)
         : snapshot_path_(std::move(snapshot_path)), dir_path_(std::move(dir_path)) {}
 
-Status SnapshotStore::write_snapshot_to_file(const File& file, const SnapshotData& snapshot,
-                                             const std::vector<RaftMember>& members) {
+Status SnapshotStore::write_snapshot_to_file_(const File& file, const SnapshotData& snapshot) {
     FileWriter file_writer(file);
     ChecksumWriter checksum(file_writer);
 
     RETURN_IF_INVALID_STATUS(binary::encode(K_SNAPSHOT_MAGIC, checksum))
-    SnapshotHeader header = snapshot.header;
-    header.members = members;
-    RETURN_IF_INVALID_STATUS(binary::encode(header, checksum))
+    RETURN_IF_INVALID_STATUS(binary::encode(snapshot.header, checksum))
 
     int32 kv_count = 0;
     for (const auto& [k, v] : snapshot.kvs) {
@@ -300,6 +297,7 @@ Status SnapshotStore::finish_snapshot_receive(const InstallSnapshotParam& param)
         }
         SnapshotFileReader reader(std::move(verify_file));
         RETURN_IF_INVALID_STATUS(reader.initialize_())
+        RETURN_IF_INVALID_STATUS(verify_header(reader, param.snapshot_index, param.snapshot_term))
     }
     RETURN_IF_INVALID_STATUS(publish_tmp_snapshot_(session_path, snapshot_path_, dir_path_))
     testhook::crash_point("persist.after_remote_snapshot_publish");
@@ -313,16 +311,15 @@ Status SnapshotStore::publish_tmp_snapshot_(const std::string& tmp_path, const s
     return Status::OK();
 }
 
-Status SnapshotStore::write_local_snapshot_candidate(const SnapshotData& snapshot,
-                                                     const std::vector<RaftMember>& members, LogIndex capture_index) {
+Status SnapshotStore::write_local_snapshot_candidate(const SnapshotData& snapshot) {
     ADVISKV_METRICS_COUNTER("storage_persist_write_snapshot_request");
     ADVISKV_METRICS_TIMER("storage_persist_write_snapshot");
 
-    const std::string candidate_path = adviskv::candidate_snapshot_file(dir_path_, capture_index).string();
+    const std::string candidate_path = adviskv::candidate_snapshot_file(dir_path_, snapshot.header.apply_index).string();
 
     File candidate_file;
     RETURN_IF_INVALID_STATUS(File::open_for_write(candidate_path, candidate_file))
-    RETURN_IF_INVALID_STATUS(write_snapshot_to_file(candidate_file, snapshot, members))
+    RETURN_IF_INVALID_STATUS(write_snapshot_to_file_(candidate_file, snapshot))
     RETURN_IF_INVALID_STATUS(candidate_file.close())
     return Status::OK();
 }

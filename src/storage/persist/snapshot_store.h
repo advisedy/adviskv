@@ -1,28 +1,27 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include "common/file.h"
 #include "common/model/model.h"
 #include "common/status.h"
 #include "storage/model/model.h"
-#include "storage/raft/state_machine/state_machine.h"
 
 namespace adviskv::storage {
 
-struct SnapshotData;
+using KvVisitor = std::function<Status(const Key&, const Value&)>;
+using RequestVisitor = std::function<Status(const RequestRecord&)>;
+
 class SnapshotStore;
 
 class SnapshotFileReader {
 public:
     bool is_open() const { return file_.is_open(); }
-    const File& file() const { return file_; }
     const SnapshotHeader& header() const { return header_; }
-
 
     Status for_each_kv(const KvVisitor& fn) const;
     Status skip_kv_region() const;
@@ -54,13 +53,11 @@ public:
     Status append_snapshot_chunk(const InstallSnapshotParam& param);
     Status finish_snapshot_receive(const InstallSnapshotParam& param);
 
-    Status write_local_snapshot_candidate(const SnapshotData& snapshot, const std::vector<RaftMember>& members,
-                                          LogIndex capture_index);
+    Status write_local_snapshot_candidate(const SnapshotData& snapshot);
     Status publish_local_snapshot(LogIndex capture_index, bool& published);
 
 private:
-    static Status write_snapshot_to_file(const File& file, const SnapshotData& snapshot,
-                                         const std::vector<RaftMember>& members);
+    static Status write_snapshot_to_file_(const File& file, const SnapshotData& snapshot);
 
     static Status publish_tmp_snapshot_(const std::string& tmp_path, const std::string& snapshot_path,
                                        const std::string& dir_path);

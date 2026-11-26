@@ -6,7 +6,6 @@
 #include "common/define.h"
 #include "common/log.h"
 #include "storage/raft/core/raft_core.h"
-#include "storage/raft/state_machine/state_machine.h"
 
 namespace adviskv::storage {
 
@@ -146,4 +145,10 @@ Status RaftCore::prepare_install_snapshot(const InstallSnapshotParam& param, Raf
 
     return Status::OK();
 }
+std::vector<LogEntry> RaftCore::snapshot_suffix(const SnapshotHeader& header) const {
+    return raft_log_.retained_entries_after_snapshot(header.apply_index, header.apply_term);
+}
+
+Term RaftCore::applied_term() const { return raft_log_.term_at(raft_apply_.last_applied()); }
+
 }  // namespace adviskv::storage

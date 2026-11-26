@@ -20,7 +20,6 @@ namespace adviskv::storage {
 // RaftCore 本身不加锁，调用方要保证所有访问串行进行。
 class RaftCore {
 public:
-
     RaftCore(const ReplicaID& self_id, const std::vector<PeerMember>& members);
 
     void tick(RaftEffects& effects);
@@ -67,6 +66,8 @@ public:
     // 快照相关
     Status truncate_log(LogIndex index);
     void install_snapshot(const SnapshotHeader& header, RaftEffects& effects);
+    std::vector<LogEntry> snapshot_suffix(const SnapshotHeader& header) const;
+    Term applied_term() const;
 
     void handle_install_snapshot_response(const ReplicaID& from, const InstallSnapshotParam& sent_param,
                                           const InstallSnapshotResult& result, RaftEffects& effects);
@@ -99,7 +100,6 @@ public:
 private:
     friend class RaftCoreTestPeer;
 
-
     Status ensure_ready_() const;
     Status ensure_writable_leader_() const;
     Status ensure_readable_leader_() const;
@@ -110,7 +110,7 @@ private:
     bool is_recent_leader_active_() const;
     void clear_recent_leader_active_();
     void mark_recent_leader_active_();
-    
+
     void record_hard_state_(RaftEffects& effects) const;
     const LogEntry* first_unapplied_config_entry_() const;
     bool has_unapplied_config_entry_() const;

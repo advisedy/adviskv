@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstddef>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -17,7 +16,6 @@ public:
     void upsert(RequestRecord record);
     void clear();
     std::vector<RequestRecord> dump_all() const;
-    size_t size() const { return records_.size(); }
 
 private:
     std::unordered_map<std::string, RequestRecord> records_;

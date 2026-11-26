@@ -10,8 +10,10 @@ namespace adviskv {
 
 namespace func {
 
+inline auto get_system_clock_now() { return std::chrono::system_clock::now(); }
+
 inline int64_t get_current_ts_ms() {
-    return std::chrono::duration_cast<Milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    return std::chrono::duration_cast<Milliseconds>(get_system_clock_now().time_since_epoch()).count();
 }
 
 inline int32_t get_random_int32(int32_t down, int32_t up) {

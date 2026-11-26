@@ -127,7 +127,6 @@ Status RaftCore::apply_config_entry(const LogEntry& entry) {
     }
 
     step_down_if_become_non_member_();
-    raft_apply_.advance_last_applied(entry.index);
     return Status::OK();
 }
 

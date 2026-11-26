@@ -373,7 +373,9 @@ void RaftCore::become_leader_(RaftEffects& effects) {
 
     replication_.reset_for_leader();
 
-    append_new_entry(ProposeParam::noop(), effects);
+    LogEntry noop;
+    noop.op_type = WriteOpType::NONE;
+    append_entry_(std::move(noop), effects);
     // 立即广播（含 no-op），相当于心跳 + 日志复制合一
     broadcast_append_entries_(effects);
 
