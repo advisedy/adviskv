@@ -126,9 +126,6 @@ public:
     grpc::Status Delete(grpc::ServerContext*, const rpc::DeleteRequest*, rpc::DeleteResponse*) override {
         return grpc::Status(grpc::StatusCode::UNIMPLEMENTED, "fake peer");
     }
-    grpc::Status Cas(grpc::ServerContext*, const rpc::CasRequest*, rpc::CasResponse*) override {
-        return grpc::Status(grpc::StatusCode::UNIMPLEMENTED, "fake peer");
-    }
     grpc::Status CreateReplica(grpc::ServerContext*, const rpc::CreateReplicaRequest*,
                                rpc::CreateReplicaResponse*) override {
         return grpc::Status(grpc::StatusCode::UNIMPLEMENTED, "fake peer");
@@ -548,36 +545,6 @@ TEST_F(ReplicaTest, RequestIdRetryIsIdempotentAndConflictsAreRejected) {
         }
     }
     EXPECT_EQ(request_entry_count, 1);
-}
-
-TEST_F(ReplicaTest, CasSucceedsAndRejectsMismatchAndMissingKey) {
-    ReplicaManager manager(base_dir_.string());
-    ReplicaPtr replica = add_single_replica_(manager);
-    ASSERT_NE(replica, nullptr);
-
-    manager.start_tick();
-    replica = wait_until_leader_(manager);
-    ASSERT_NE(replica, nullptr);
-    ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
-
-    ASSERT_TRUE(replica->put(PutParam{"cas-key", "v1", "cas-put"}).ok());
-
-    Status status = replica->cas(CasParam{"cas-key", "v1", "v2", "cas-ok"});
-    ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
-    Value value;
-    ASSERT_TRUE(replica->get(GetParam{"cas-key"}, value).ok());
-    EXPECT_EQ(value, "v2");
-
-    status = replica->cas(CasParam{"cas-key", "v1", "v3", "cas-mismatch"});
-    ASSERT_EQ(status.code(), StatusCode::CONDITION_NOT_MET) << test::status_debug_string(status);
-    ASSERT_TRUE(replica->get(GetParam{"cas-key"}, value).ok());
-    EXPECT_EQ(value, "v2");
-
-    status = replica->cas(CasParam{"missing-key", "v1", "v2", "cas-missing"});
-    ASSERT_EQ(status.code(), StatusCode::KEY_NOT_FOUND) << test::status_debug_string(status);
-
-    status = replica->cas(CasParam{"cas-key", "v1", "v3", "cas-mismatch"});
-    ASSERT_EQ(status.code(), StatusCode::CONDITION_NOT_MET) << test::status_debug_string(status);
 }
 
 // 快照里的 KV 和去重记录都得恢复，不能只恢复 apply_index 然后当作成功。
@@ -1332,8 +1299,6 @@ static void expect_batch_a_faulted(const ReplicaPtr& replica) {
     EXPECT_EQ(replica->get(GetParam{"batch-a-baseline"}, value).code(), StatusCode::IS_FAULTED);
     EXPECT_EQ(replica->put(PutParam{"new", "value", "after-batch-a-fault"}).code(), StatusCode::IS_FAULTED);
     EXPECT_EQ(replica->del(DelParam{"new", "after-batch-a-fault-del"}).code(), StatusCode::IS_FAULTED);
-    EXPECT_EQ(replica->cas(CasParam{"new", "old", "value", "after-batch-a-fault-cas"}).code(),
-              StatusCode::IS_FAULTED);
 }
 
 TEST_F(ReplicaTest, WalRewriteFailureFailsPendingProposalAndRejectsNewRequests) {

@@ -19,7 +19,6 @@ struct WriteProposal {
     WriteOpType op{WriteOpType::NONE};
     Key key;
     Value value;
-    Value expected;
     std::string request_id;
 
     LogEntry to_log_entry() const {
@@ -27,7 +26,6 @@ struct WriteProposal {
         entry.op_type = op;
         entry.key = key;
         entry.value = value;
-        entry.expected = expected;
         entry.request_id = request_id;
         return entry;
     }
@@ -63,20 +61,6 @@ struct DelParam {
     Status validate() const {
         if (request_id.empty()) {
             return Status::INVALID_ARGUMENT("request_id is required for delete");
-        }
-        return Status::OK();
-    }
-};
-
-struct CasParam {
-    const Key& key;
-    const Value& expected;
-    const Value& value;
-    std::string request_id{};
-
-    Status validate() const {
-        if (request_id.empty()) {
-            return Status::INVALID_ARGUMENT("request_id is required for cas");
         }
         return Status::OK();
     }

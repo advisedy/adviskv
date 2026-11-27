@@ -1,36 +1,13 @@
 #include "storage/raft/state_machine/request_history.h"
 
-#include <utility>
-
 namespace adviskv::storage {
 
-Status RequestHistory::find(const std::string& request_id, RequestRecord& record) const {
-    if (request_id.empty()) {
-        return Status::INVALID_ARGUMENT("request_id is empty");
-    }
+const RequestRecord* RequestHistory::find(const std::string& request_id) const {
     auto it = records_.find(request_id);
-    if (it == records_.end()) {
-        return Status::KEY_NOT_FOUND("request_id not found");
-    }
-    record = it->second;
-    return Status::OK();
+    return it == records_.end() ? nullptr : &it->second;
 }
 
-bool RequestHistory::insert(RequestRecord record) {
-    if (record.request_id.empty()) {
-        return false;
-    }
-    std::string id = record.request_id;
-    return records_.emplace(std::move(id), std::move(record)).second;
-}
-
-void RequestHistory::upsert(RequestRecord record) {
-    if (record.request_id.empty()) {
-        return;
-    }
-    std::string id = record.request_id;
-    records_[std::move(id)] = std::move(record);
-}
+void RequestHistory::remember(const RequestRecord& record) { records_.insert_or_assign(record.request_id, record); }
 
 void RequestHistory::clear() { records_.clear(); }
 

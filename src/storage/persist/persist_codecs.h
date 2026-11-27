@@ -111,24 +111,13 @@ template <>
 struct BinaryCodec<storage::RequestRecord> : std::true_type {
     static Status encode(const storage::RequestRecord& record, BinaryWriter& writer) {
         RETURN_IF_INVALID_STATUS(binary::encode(record.request_id, writer))
-        RETURN_IF_INVALID_STATUS(binary::encode(record.op, writer))
-        RETURN_IF_INVALID_STATUS(binary::encode(record.payload_hash, writer))
-        RETURN_IF_INVALID_STATUS(binary::encode(static_cast<int32>(record.apply_status.code()), writer))
-        RETURN_IF_INVALID_STATUS(binary::encode(record.apply_status.msg(), writer))
-        return Status::OK();
+        return binary::encode(record.payload_hash, writer);
     }
 
     static Status decode(BinaryReader& reader, storage::RequestRecord& record) {
         record = {};
         RETURN_IF_INVALID_STATUS(binary::decode(reader, record.request_id))
-        RETURN_IF_INVALID_STATUS(binary::decode(reader, record.op))
-        RETURN_IF_INVALID_STATUS(binary::decode(reader, record.payload_hash))
-        int32 status_code{0};
-        std::string status_msg;
-        RETURN_IF_INVALID_STATUS(binary::decode(reader, status_code))
-        RETURN_IF_INVALID_STATUS(binary::decode(reader, status_msg))
-        record.apply_status = Status{status_code, status_msg};
-        return Status::OK();
+        return binary::decode(reader, record.payload_hash);
     }
 };
 

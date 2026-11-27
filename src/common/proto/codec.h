@@ -146,7 +146,6 @@ inline void encode(const LogEntry& in, pb::LogEntry& out) {
     out.set_op_type(static_cast<int32_t>(in.op_type));
     out.set_key(in.key);
     out.set_value(in.value);
-    out.set_expected(in.expected);
     out.set_request_id(in.request_id);
     encode(in.config_member, *out.mutable_config_member());
     encode(in.config_replica_id, *out.mutable_config_replica_id());
@@ -162,7 +161,6 @@ inline bool decode(const pb::LogEntry& in, LogEntry& out) {
     out.op_type = static_cast<WriteOpType>(in.op_type());
     out.key = in.key();
     out.value = in.value();
-    out.expected = in.expected();
     out.request_id = in.request_id();
     if (!decode(in.config_member(), out.config_member)) {
         return false;

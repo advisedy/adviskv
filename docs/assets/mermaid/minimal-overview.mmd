@@ -10,7 +10,7 @@ flowchart LR
     client -->|"DDL / GetTable"| meta
     sdk -.->|"GetTableRoutes<br/>cache miss / refresh"| meta
     meta -.->|"Whole-table hash-range routes"| sdk
-    sdk -->|"Put / Get / Delete / CAS"| storage
+    sdk -->|"Put / Get / Delete"| storage
     storage -->|"RegisterNode / Heartbeat"| meta
     meta -->|"ExpectedReplica<br/>heartbeat response"| storage
     meta -->|"persist metadata / intent"| meta_files

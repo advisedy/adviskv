@@ -56,43 +56,31 @@ using SnapshotHeaderPtr = std::shared_ptr<SnapshotHeader>;
 
 struct RequestRecord {
     std::string request_id;
-    WriteOpType op{WriteOpType::NONE};
     uint64_t payload_hash{0};
-    Status apply_status{Status::OK()};
-    // 用于记录 request_id 对应的写记录在状态机中的执行结果。
 
-    static uint64_t request_payload_hash(WriteOpType op, const Key& key, const Value& value,
-                                         const Value& expected = {}) {
+    static uint64_t request_payload_hash(WriteOpType op, const Key& key, const Value& value) {
         StableHash64 hash;
         hash.append_uint64(static_cast<uint32_t>(op));
         hash.append_uint64(static_cast<uint64_t>(key.size()));
         hash.append(key);
         hash.append_uint64(static_cast<uint64_t>(value.size()));
         hash.append(value);
-        hash.append_uint64(static_cast<uint64_t>(expected.size()));
-        hash.append(expected);
         return hash.get_hash();
     }
 
     static uint64_t request_payload_hash(const LogEntry& entry) {
-        return request_payload_hash(entry.op_type, entry.key, entry.value, entry.expected);
+        return request_payload_hash(entry.op_type, entry.key, entry.value);
     }
 
     static uint64_t request_payload_hash(const WriteProposal& proposal) {
-        return request_payload_hash(proposal.op, proposal.key, proposal.value, proposal.expected);
+        return request_payload_hash(proposal.op, proposal.key, proposal.value);
     }
 
-    bool matches(const LogEntry& entry) const {
-        return request_id == entry.request_id && op == entry.op_type &&
-               payload_hash == request_payload_hash(entry.op_type, entry.key, entry.value, entry.expected);
+    // 调用方已经按 request_id 找到了原记录，这里只比对写入内容。
+    Status retry_status(uint64_t retry_hash) const {
+        if (payload_hash == retry_hash) return Status::OK();
+        return Status::INVALID_ARGUMENT("request_id was reused with a different write");
     }
-
-    template<typename Other>
-    bool matches(const Other& other) const {
-        return request_id == other.request_id && op == other.op &&
-               payload_hash == request_payload_hash(other.op, other.key, other.value, other.expected);
-    }
-
 };
 
 struct SnapshotData {
@@ -197,6 +185,7 @@ struct ConfirmedRead {
 
 struct ApplyResult {
     Status status{Status::OK()};
+    // 已提交日志可以正常 apply，但同一 request_id 换了内容仍要回绝客户端。
     Status op_status{Status::OK()};
 
     bool ok() const { return status.ok(); }

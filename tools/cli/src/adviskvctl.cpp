@@ -57,7 +57,6 @@ void print_help() {
             "  put <db> <table> <key> <value>\n"
             "  get <db> <table> <key>\n"
             "  delete <db> <table> <key>\n"
-            "  cas <db> <table> <key> <expected> <new>\n"
             "\n"
             "Debug commands:\n"
             "  shards <db> <table>  (shard ownership and available routes)\n"
@@ -230,8 +229,6 @@ public:
             get_(tokens);
         } else if (command == "delete" || command == "del") {
             del_(tokens);
-        } else if (command == "cas") {
-            cas_(tokens);
         } else if (command == "route") {
             route_(tokens);
         } else if (command == "routes" || command == "table_routes" || command == "table-routes" ||
@@ -420,15 +417,6 @@ private:
         }
         auto client = make_kv_client_(tokens[1], tokens[2]);
         print_status(client.del(tokens[3]));
-    }
-
-    void cas_(const std::vector<std::string>& tokens) const {
-        if (tokens.size() != 6) {
-            fmt::print("usage: cas <db> <table> <key> <expected> <new>\n");
-            return;
-        }
-        auto client = make_kv_client_(tokens[1], tokens[2]);
-        print_status(client.cas(tokens[3], tokens[4], tokens[5]));
     }
 
     void route_(const std::vector<std::string>& tokens) const {

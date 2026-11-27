@@ -314,10 +314,8 @@ TEST_F(PersistEngineTest, OpenSnapshotReaderInitializesHeaderAndRecords) {
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     ASSERT_EQ(requests.size(), 1U);
     EXPECT_EQ(requests[0].request_id, entry.request_id);
-    EXPECT_EQ(requests[0].op, WriteOpType::PUT);
     EXPECT_EQ(requests[0].payload_hash,
               RequestRecord::request_payload_hash(WriteOpType::PUT, entry.key, entry.value));
-    EXPECT_TRUE(requests[0].apply_status.ok());
 }
 
 TEST_F(PersistEngineTest, OpenMissingSnapshotClearsPreviousReader) {

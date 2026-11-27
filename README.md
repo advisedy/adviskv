@@ -18,7 +18,7 @@ AdvisKV 是 C++17 分布式 Key-Value 存储系统，一个小而完整的分布
 
 ## 目前支持
 
-- Put、Get、Delete，以及 CAS（值符合预期时才更新）。
+- Put、Get 和 Delete。
 - 库表管理、哈希区间分片和 SDK 路由缓存。
 - 在线调整副本数，自动替换坏副本。
 - Raft 复制、基于 ReadIndex 的线性一致读，以及 PreVote 预选举。
@@ -58,7 +58,7 @@ create_table demo_db demo_table 1 1 default
 wait_table demo_db demo_table
 put demo_db demo_table k1 v1
 get demo_db demo_table k1
-cas demo_db demo_table k1 v1 v2
+put demo_db demo_table k1 v2
 get demo_db demo_table k1
 shards demo_db demo_table
 route demo_db demo_table k1

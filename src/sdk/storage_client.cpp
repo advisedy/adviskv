@@ -141,26 +141,6 @@ Status StorageClient::del(const ShardRoute& route, const Key& key, const std::st
             });
 }
 
-Status StorageClient::cas(const ShardRoute& route, const Key& key, const Value& expected, const Value& value,
-                          const std::string& request_id, Milliseconds timeout) const {
-    ADVISKV_METRICS_TIMER("sdk_storage_cas");
-    ADVISKV_METRICS_COUNTER("sdk_storage_cas_request");
-
-    rpc::CasResponse response;
-    return call_leader_(
-            route, "cas", key, timeout, &response,
-            [&](const RouteReplica& leader, rpc::StorageService::Stub* stub, grpc::ClientContext* context,
-                rpc::CasResponse* out) {
-                rpc::CasRequest request;
-                codec::encode(leader.replica_id, *request.mutable_replica_id());
-                request.set_key(key);
-                request.set_expected(expected);
-                request.set_value(value);
-                request.set_request_id(request_id);
-                return stub->Cas(context, request, out);
-            });
-}
-
 Status StorageClient::get(const ShardRoute& route, const Key& key, Value* value, Milliseconds timeout) const {
     ADVISKV_METRICS_TIMER("sdk_storage_get");
     ADVISKV_METRICS_COUNTER("sdk_storage_get_request");

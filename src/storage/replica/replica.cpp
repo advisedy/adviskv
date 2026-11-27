@@ -150,18 +150,6 @@ Status Replica::del(const DelParam& param) {
     return r.status;
 }
 
-Status Replica::cas(const CasParam& param) {
-    RETURN_IF_INVALID_PARAM(param)
-    RETURN_IF_OPER_GUARD_ACQUIRE_FAILED(oper_gate_)
-    RETURN_IF_INVALID_STATUS(ensure_serving());
-
-    ProposeCall call;
-    call.param = ProposeParam::write(WriteOpType::CAS, param.key, param.value, param.request_id, param.expected);
-    CompletionResult<void> r = loop_->submit_and_wait(
-            std::move(call), WaitPolicy::proposal(Milliseconds{K_REPLICA_PROPOSAL_COMMIT_TIMEOUT_MS}));
-    return r.status;
-}
-
 Status Replica::handle_request_vote(const RequestVoteParam& param, RequestVoteResult& result) {
     RETURN_IF_OPER_GUARD_ACQUIRE_FAILED(oper_gate_)
     RETURN_IF_INVALID_STATUS(ensure_running())

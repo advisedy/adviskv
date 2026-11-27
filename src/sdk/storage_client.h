@@ -24,8 +24,6 @@ public:
                Milliseconds timeout = Milliseconds::zero()) const;
     Status del(const ShardRoute& route, const Key& key, const std::string& request_id,
                Milliseconds timeout = Milliseconds::zero()) const;
-    Status cas(const ShardRoute& route, const Key& key, const Value& expected, const Value& value,
-               const std::string& request_id, Milliseconds timeout = Milliseconds::zero()) const;
 
 private:
     static Status select_leader_replica_(const ShardRoute& route, RouteReplica* replica);

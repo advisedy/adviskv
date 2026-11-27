@@ -18,7 +18,7 @@ public:
     Status get(const Key& key, Value& value) const;
     Status capture_snapshot(SnapshotData& snapshot) const;
 
-    Status find_request(const std::string& request_id, RequestRecord& record) const;
+    const RequestRecord* find_request(const std::string& request_id) const;
 
 private:
     friend class KvStateMachineTestPeer;

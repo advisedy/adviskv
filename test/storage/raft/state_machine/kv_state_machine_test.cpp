@@ -193,36 +193,29 @@ TEST_F(KvStateMachineTest, RequestIdIsRecordedOnApply) {
     first.request_id = "request-1";
     ASSERT_TRUE(state_machine.apply(first).ok());
 
-    RequestRecord record;
-    ASSERT_TRUE(state_machine.find_request("request-1", record).ok());
-    EXPECT_EQ(record.op, WriteOpType::PUT);
-    EXPECT_EQ(record.payload_hash,
-              RequestRecord::request_payload_hash(WriteOpType::PUT, "idempotent-key", "v1"));
-    EXPECT_TRUE(record.matches(first));
+    const auto* record = state_machine.find_request("request-1");
+    ASSERT_NE(record, nullptr);
+    EXPECT_EQ(record->payload_hash, RequestRecord::request_payload_hash(first));
 
     LogEntry different = first;
-    different.value = "different-value";
-    EXPECT_FALSE(record.matches(different));
-
-    different = first;
     different.op_type = WriteOpType::DEL;
     different.value.clear();
-    EXPECT_FALSE(record.matches(different));
+    EXPECT_EQ(record->retry_status(RequestRecord::request_payload_hash(different)).code(), StatusCode::INVALID_ARGUMENT);
 
     LogEntry again = first;
     again.term = 2;
     again.index = 2;
     again.value = "v2";
-    ASSERT_TRUE(state_machine.apply(again).ok());
-    EXPECT_EQ(state_machine.apply_index(), 2);
-    EXPECT_EQ(state_machine.apply_term(), 2);
+    ApplyResult again_res = state_machine.apply(again);
+    ASSERT_TRUE(again_res.ok());
+    EXPECT_EQ(again_res.op_status.code(), StatusCode::INVALID_ARGUMENT);
 
     Value value;
     ASSERT_TRUE(state_machine.get("idempotent-key", value).ok());
     EXPECT_EQ(value, "v1");
-    ASSERT_TRUE(state_machine.find_request("request-1", record).ok());
-    EXPECT_EQ(record.payload_hash,
-              RequestRecord::request_payload_hash(WriteOpType::PUT, "idempotent-key", "v1"));
+    record = state_machine.find_request("request-1");
+    ASSERT_NE(record, nullptr);
+    EXPECT_EQ(record->payload_hash, RequestRecord::request_payload_hash(first));
 }
 
 TEST_F(KvStateMachineTest, SnapshotRestoresRequestIdRecords) {
@@ -246,52 +239,14 @@ TEST_F(KvStateMachineTest, SnapshotRestoresRequestIdRecords) {
             });
     ASSERT_TRUE(restore_status.ok()) << test::status_debug_string(restore_status);
 
-    RequestRecord record;
-    ASSERT_TRUE(restored.find_request("snap-request", record).ok());
-    EXPECT_EQ(record.op, WriteOpType::PUT);
-    EXPECT_EQ(record.payload_hash,
-              RequestRecord::request_payload_hash(WriteOpType::PUT, "snap-key", "snap-value"));
-    EXPECT_TRUE(record.matches(entry));
+    const auto* record = restored.find_request("snap-request");
+    ASSERT_NE(record, nullptr);
+    EXPECT_EQ(record->payload_hash, RequestRecord::request_payload_hash(entry));
     EXPECT_TRUE(restored.apply(entry).ok());
     Value value;
     ASSERT_TRUE(restored.get("snap-key", value).ok());
     EXPECT_EQ(value, "snap-value");
 }
 
-TEST_F(KvStateMachineTest, ApplyCasSuccessMismatchAndMissingKey) {
-    KvStateMachine state_machine(EngineType::MAP);
-    ASSERT_TRUE(state_machine.apply(make_entry(1, 1, WriteOpType::PUT, "k", "v1")).ok());
-
-    LogEntry success = make_entry(1, 2, WriteOpType::CAS, "k", "v2");
-    success.expected = "v1";
-    success.request_id = "cas-ok";
-    ASSERT_TRUE(state_machine.apply(success).ok());
-    EXPECT_EQ(state_machine.apply_index(), 2);
-    Value value;
-    ASSERT_TRUE(state_machine.get("k", value).ok());
-    EXPECT_EQ(value, "v2");
-    RequestRecord record;
-    ASSERT_TRUE(state_machine.find_request("cas-ok", record).ok());
-    EXPECT_EQ(record.apply_status.code(), StatusCode::OK);
-    EXPECT_TRUE(record.matches(success));
-
-    LogEntry mismatch = make_entry(1, 3, WriteOpType::CAS, "k", "v3");
-    mismatch.expected = "v1";
-    mismatch.request_id = "cas-mismatch";
-    ASSERT_TRUE(state_machine.apply(mismatch).ok());
-    EXPECT_EQ(state_machine.apply_index(), 3);
-    ASSERT_TRUE(state_machine.get("k", value).ok());
-    EXPECT_EQ(value, "v2");
-    ASSERT_TRUE(state_machine.find_request("cas-mismatch", record).ok());
-    EXPECT_EQ(record.apply_status.code(), StatusCode::CONDITION_NOT_MET);
-
-    LogEntry missing = make_entry(1, 4, WriteOpType::CAS, "missing", "v");
-    missing.expected = "v";
-    missing.request_id = "cas-missing";
-    ASSERT_TRUE(state_machine.apply(missing).ok());
-    EXPECT_EQ(state_machine.apply_index(), 4);
-    ASSERT_TRUE(state_machine.find_request("cas-missing", record).ok());
-    EXPECT_EQ(record.apply_status.code(), StatusCode::KEY_NOT_FOUND);
-}
 }  // namespace
 }  // namespace adviskv::storage

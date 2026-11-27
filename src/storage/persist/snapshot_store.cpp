@@ -189,9 +189,6 @@ Status SnapshotFileReader::for_each_request(const RequestVisitor& fn) const {
     for (int i = 0; i < request_count_; i++) {
         RequestRecord record;
         RETURN_IF_INVALID_STATUS(binary::decode(reader, record))
-        if (!is_kv_write_op(record.op)) {
-            return Status::ERROR("invalid snapshot request op");
-        }
         RETURN_IF_INVALID_STATUS(fn(record))
     }
     return Status::OK();

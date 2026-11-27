@@ -69,8 +69,7 @@ TEST(CodecTest, ExpectedReplicaRoundTrip) {
 }
 
 TEST(CodecTest, LogEntryRoundTrip) {
-    LogEntry in{7, 42, WriteOpType::CAS, "key", "value"};
-    in.expected = "old_value";
+    LogEntry in{7, 42, WriteOpType::PUT, "key", "value"};
     in.request_id = "req-1";
     in.config_member = PeerMember{"node-1", ReplicaID{1, 2, 3}, Endpoint{"10.0.0.1", 9000}};
     in.config_replica_id = ReplicaID{1, 2, 3};

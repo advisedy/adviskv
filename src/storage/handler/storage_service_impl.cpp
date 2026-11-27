@@ -107,38 +107,6 @@ grpc::Status StorageServiceImpl::Put(grpc::ServerContext* context, const rpc::Pu
     return grpc::Status::OK;
 }
 
-grpc::Status StorageServiceImpl::Cas(grpc::ServerContext* context, const rpc::CasRequest* request,
-                                     rpc::CasResponse* response) {
-    ADVISKV_METRICS_TIMER("storage_cas_handler");
-    ADVISKV_METRICS_COUNTER("storage_cas_handler_request");
-
-    UNUSED(context);
-    Status status = Status::OK();
-    auto record_result = Defer([&status]() { record_storage_write_handler_result("cas", status); });
-
-    auto resolved = resolve_replica(replica_manager_.get(), request->replica_id(), status);
-    if (!resolved) {
-        LOG_WARN("replica cas failed, code = {}, msg = {}", to<int>(status.code()), status.msg());
-        codec::status_to_base_rsp(response, status);
-        return grpc::Status::OK;
-    }
-    const ReplicaID replica_id = *resolved;
-
-    CasParam param{request->key(), request->expected(), request->value(), request->request_id()};
-    status = replica_manager_->cas(replica_id, param);
-
-    if (!status.ok()) {
-        LOG_WARN(
-                "replica cas failed, table_id = {}, shard_id = {}, key = {}, expected = {}, value "
-                "= {}, msg = {}",
-                replica_id.table_id, replica_id.shard_index, request->key(), request->expected(), request->value(),
-                status.msg());
-    }
-
-    codec::status_to_base_rsp(response, status);
-    return grpc::Status::OK;
-}
-
 grpc::Status StorageServiceImpl::Get(grpc::ServerContext* context, const rpc::GetRequest* request,
                                      rpc::GetResponse* response) {
     UNUSED(context);

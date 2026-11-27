@@ -44,23 +44,6 @@ inline bool run_basic_kv_case(const Options& options) {
 
     print_pass("overwrite and get the value", "ok");
 
-    if (!wait_status("sdk cas first key", options, [&]() {
-            return client.cas("basic-kv-key-000", "basic-kv-value-overwrite", "basic-kv-value-cas");
-        })) {
-        return false;
-    }
-    if (!wait_get_value(&client, options, "basic-kv-key-000", "basic-kv-value-cas")) {
-        return false;
-    }
-    {
-        const Status mismatch = client.cas("basic-kv-key-000", "basic-kv-value-overwrite", "nope");
-        if (mismatch.code() != adviskv::StatusCode::CONDITION_NOT_MET) {
-            print_fail("sdk cas mismatch", mismatch.to_string());
-            return false;
-        }
-    }
-    print_pass("cas success and mismatch", "ok");
-
     const std::vector<Key> keys = make_case_keys("basic-kv", options.key_count);
     if (!wait_status("sdk delete last key", options, [&]() { return client.del(keys.back()); })) {
         return false;

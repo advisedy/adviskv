@@ -18,7 +18,7 @@ Data is organized as `db + table + key`. Meta manages databases, tables, and the
 
 ## Currently Supported
 
-- Put, Get, Delete, and compare-and-swap (CAS), which updates a value only when it matches the expected value.
+- Put, Get, and Delete.
 - Database and table management, hash-range sharding, and SDK route caching.
 - Online replica-count changes and automatic replacement of failed replicas.
 - Raft replication, ReadIndex-based linearizable reads, and PreVote elections.
@@ -58,7 +58,7 @@ create_table demo_db demo_table 1 1 default
 wait_table demo_db demo_table
 put demo_db demo_table k1 v1
 get demo_db demo_table k1
-cas demo_db demo_table k1 v1 v2
+put demo_db demo_table k1 v2
 get demo_db demo_table k1
 shards demo_db demo_table
 route demo_db demo_table k1
