@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "common/constants.h"
 #include "common/model/model.h"
 #include "storage/model/model.h"
 #include "storage/model/param.h"
@@ -15,7 +16,7 @@ namespace adviskv::storage {
 class PendingRequests {
 public:
     struct ReadyRead {
-        uint64_t read_id{0};
+        ReadID read_id{K_INVALID_READ_ID};
         Key key;
         ReadCallback callback;
     };
@@ -24,11 +25,11 @@ public:
     WriteCallback take_write(LogIndex index);
     std::vector<WriteCallback> take_all_writes();
 
-    uint64_t allocate_read_id();
-    void track_read(uint64_t read_id, const Key& key, ReadCallback callback);
+    ReadID allocate_read_id();
+    void track_read(ReadID read_id, const Key& key, ReadCallback callback);
     void confirm_reads(const std::vector<ConfirmedRead>& confirmed);
-    ReadCallback take_read(uint64_t read_id);
-    std::vector<ReadCallback> take_unconfirmed_reads(const std::vector<uint64_t>& ids);
+    ReadCallback take_read(ReadID read_id);
+    std::vector<ReadCallback> take_unconfirmed_reads(const std::vector<ReadID>& ids);
     std::vector<ReadyRead> take_ready_reads(LogIndex last_applied);
     std::vector<ReadCallback> take_all_reads();
 
@@ -41,8 +42,8 @@ private:
         ReadCallback callback;
     };
     std::unordered_map<LogIndex, WriteCallback> writes_by_index_;
-    uint64_t next_read_id_{1};
-    std::unordered_map<uint64_t, PendingRead> unconfirmed_reads_;
+    ReadID next_read_id_{1};
+    std::unordered_map<ReadID, PendingRead> unconfirmed_reads_;
     std::multimap<LogIndex, ReadyRead> ready_reads_;
 };
 

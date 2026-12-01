@@ -85,7 +85,8 @@ Status RouteCache::refresh(Milliseconds timeout) {
     }
 
     ADVISKV_METRICS_COUNTER("sdk_route_cache_refresh_table_routes_success");
-    return publish_table_routes_(std::move(table_routes));
+    publish_table_routes_(std::move(table_routes));
+    return Status::OK();
 }
 
 Status RouteCache::lookup_cached_route_(const Key& key, ShardRoute* route) const {
@@ -110,9 +111,8 @@ Status RouteCache::lookup_cached_route_(const Key& key, ShardRoute* route) const
     return Status::OK();
 }
 
-Status RouteCache::publish_table_routes_(TableRouteInfo table_routes) {
-    RETURN_IF_INVALID_STATUS(check_table_routes_is_valid(table_routes))
-
+void RouteCache::publish_table_routes_(TableRouteInfo table_routes) {
+    // MetaRouteClient 已经校验并按 hash 区间排过序，这里只构建并发布快照。
     auto next = std::make_shared<TableRouteSnapshot>();
     next->table_id = table_routes.table_id;
     next->shard_count = table_routes.shard_count;
@@ -123,7 +123,6 @@ Status RouteCache::publish_table_routes_(TableRouteInfo table_routes) {
     }
     snapshot_.publish(next);
     ADVISKV_METRICS_COUNTER("sdk_route_cache_table_routes_update");
-    return Status::OK();
 }
 
 }  // namespace adviskv::sdk

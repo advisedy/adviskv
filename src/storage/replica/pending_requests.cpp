@@ -28,9 +28,9 @@ std::vector<WriteCallback> PendingRequests::take_all_writes() {
     return targets;
 }
 
-uint64_t PendingRequests::allocate_read_id() { return next_read_id_++; }
+ReadID PendingRequests::allocate_read_id() { return next_read_id_++; }
 
-void PendingRequests::track_read(uint64_t id, const Key& key, ReadCallback callback) {
+void PendingRequests::track_read(ReadID id, const Key& key, ReadCallback callback) {
     unconfirmed_reads_.emplace(id, PendingRead{key, std::move(callback)});
 }
 
@@ -48,7 +48,7 @@ void PendingRequests::confirm_reads(const std::vector<ConfirmedRead>& confirmed)
     }
 }
 
-ReadCallback PendingRequests::take_read(uint64_t id) {
+ReadCallback PendingRequests::take_read(ReadID id) {
     auto pending = unconfirmed_reads_.find(id);
     if (pending != unconfirmed_reads_.end()) {
         auto callback = std::move(pending->second.callback);
@@ -70,9 +70,9 @@ ReadCallback PendingRequests::take_read(uint64_t id) {
 }
 
 std::vector<ReadCallback> PendingRequests::take_unconfirmed_reads(
-        const std::vector<uint64_t>& ids) {
+        const std::vector<ReadID>& ids) {
     std::vector<ReadCallback> callbacks;
-    for (uint64_t id : ids) {
+    for (ReadID id : ids) {
         auto it = unconfirmed_reads_.find(id);
         if (it == unconfirmed_reads_.end()) {
             continue;

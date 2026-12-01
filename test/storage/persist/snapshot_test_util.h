@@ -2,24 +2,24 @@
 
 #include <memory>
 #include <utility>
-#include <vector>
 
 #include "common/status.h"
 #include "storage/model/model.h"
 #include "storage/persist/snapshot_store.h"
-#include "storage/raft/state_machine/state_machine.h"
+#include "storage/raft/state_machine/kv_state_machine.h"
 
 namespace adviskv::test {
 
 inline adviskv::Status write_state_machine_snapshot(storage::SnapshotStore& store,
                                                     const storage::KvStateMachine& state_machine,
-                                                    std::vector<RaftMember> members = {}) {
+                                                    storage::SnapshotHeader header) {
     storage::SnapshotData snapshot;
     Status status = state_machine.capture_snapshot(snapshot);
     if (status.fail()) {
         return status;
     }
-    status = store.write_local_snapshot_candidate(snapshot, members, snapshot.header.apply_index);
+    snapshot.header = std::move(header);
+    status = store.write_local_snapshot_candidate(snapshot);
     if (status.fail()) {
         return status;
     }
@@ -31,8 +31,7 @@ inline adviskv::Status write_state_machine_snapshot(storage::SnapshotStore& stor
     return status;
 }
 
-inline adviskv::Status for_each_snapshot_kv(storage::SnapshotStore& store,
-                                            const storage::KvVisitor& visitor) {
+inline adviskv::Status for_each_snapshot_kv(storage::SnapshotStore& store, const storage::KvVisitor& visitor) {
     std::unique_ptr<storage::SnapshotFileReader> reader;
     bool exists = false;
     RETURN_IF_INVALID_STATUS(store.open_reader(reader, exists))
@@ -54,4 +53,4 @@ inline adviskv::Status for_each_snapshot_request(storage::SnapshotStore& store,
     return reader->for_each_request(visitor);
 }
 
-}
+}  // namespace adviskv::test

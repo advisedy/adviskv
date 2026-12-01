@@ -9,7 +9,7 @@ bool RaftCore::has_committed_current_term_entry_() const {
     return raft_apply_.has_committed_current_term_entry(election_.current_term());
 }
 
-Status RaftCore::start_read(uint64_t read_id, RaftEffects& effects) {
+Status RaftCore::start_read(ReadID read_id, RaftEffects& effects) {
     RETURN_IF_INVALID_STATUS(ensure_readable_leader_())
 
     const Term read_term = election_.current_term();
@@ -51,6 +51,6 @@ Status RaftCore::start_read(uint64_t read_id, RaftEffects& effects) {
     return Status::OK();
 }
 
-void RaftCore::cancel_read(uint64_t read_id) { read_only_.cancel(read_id); }
+void RaftCore::cancel_read(ReadID read_id) { read_only_.cancel(read_id); }
 
 }  // namespace adviskv::storage

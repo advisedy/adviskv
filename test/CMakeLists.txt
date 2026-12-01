@@ -125,12 +125,20 @@ add_adviskv_storage_gtest(kv_state_machine_test
     ${CMAKE_SOURCE_DIR}/test/storage/raft/state_machine/kv_state_machine_test.cpp
 )
 
-add_adviskv_storage_gtest(replica_test
-    ${CMAKE_SOURCE_DIR}/test/storage/replica/replica_test.cpp
+add_adviskv_storage_gtest(replica_executor_test
+    ${CMAKE_SOURCE_DIR}/test/storage/runtime/replica_executor_test.cpp
 )
 
-add_adviskv_storage_gtest(replica_loop_test
-    ${CMAKE_SOURCE_DIR}/test/storage/replica/replica_loop_test.cpp
+add_adviskv_storage_gtest(raft_transport_test
+    ${CMAKE_SOURCE_DIR}/test/storage/runtime/raft_transport_test.cpp
+)
+
+add_adviskv_storage_gtest(replica_core_test
+    ${CMAKE_SOURCE_DIR}/test/storage/replica/replica_core_test.cpp
+)
+
+add_adviskv_storage_gtest(replica_test
+    ${CMAKE_SOURCE_DIR}/test/storage/replica/replica_test.cpp
 )
 
 add_adviskv_storage_gtest(replica_manager_test
@@ -147,10 +155,6 @@ add_adviskv_storage_gtest(node_agent_test
 
 add_adviskv_storage_gtest(raft_node_test
     ${CMAKE_SOURCE_DIR}/test/storage/raft/core/raft_node_test.cpp
-)
-
-add_adviskv_storage_gtest(raft_sender_test
-    ${CMAKE_SOURCE_DIR}/test/storage/raft/raft_sender_test.cpp
 )
 
 add_adviskv_storage_gtest(raft_cluster_test

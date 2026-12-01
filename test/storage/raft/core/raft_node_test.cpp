@@ -6,7 +6,7 @@
 #include "common/model/model.h"
 #include "storage/model/param.h"
 #include "common/path.h"
-#include "storage/persist/persist_engine.h"
+#include "test/storage/persist/replica_store_test_util.h"
 #include "test_env.h"
 
 namespace adviskv::storage {
@@ -25,8 +25,8 @@ class RaftCoreTest : public ::testing::Test {
         fs::remove_all(base_dir_, ec);
     }
 
-    PersistEngine make_engine() const {
-        return PersistEngine(base_dir_.string(), replica_id_);
+    TestReplicaStore make_engine_() const {
+        return TestReplicaStore(base_dir_.string(), replica_id_);
     }
 
     fs::path persist_dir_() const {
@@ -60,7 +60,7 @@ class RaftCoreTest : public ::testing::Test {
         return header;
     }
 
-    static Status drive_raft_effects(PersistEngine& persist,
+    static Status drive_raft_effects_(TestReplicaStore& persist,
                                      const RaftEffects& effects) {
         if (effects.entries_to_rewrite.has_value() &&
             !effects.entries_to_append.empty()) {
@@ -82,7 +82,7 @@ class RaftCoreTest : public ::testing::Test {
         return Status::OK();
     }
 
-    static Status tick(PersistEngine& persist, RaftCore& core) {
+    static Status tick_(TestReplicaStore& persist, RaftCore& core) {
         RaftEffects effects;
         core.tick(effects);
         return drive_raft_effects_(persist, effects);
@@ -98,7 +98,7 @@ class RaftCoreTest : public ::testing::Test {
 };
 
 TEST_F(RaftCoreTest, test_1) {
-    PersistEngine persist = make_engine();
+    TestReplicaStore persist = make_engine_();
     {
         Status status = persist.init();
         ASSERT_EQ(status, Status::OK());
@@ -112,7 +112,7 @@ TEST_F(RaftCoreTest, test_1) {
 }
 
 TEST_F(RaftCoreTest, test_2) {
-    PersistEngine persist = make_engine();
+    TestReplicaStore persist = make_engine_();
     {
         Status status = persist.init();
         ASSERT_EQ(status, Status::OK());
@@ -126,7 +126,7 @@ TEST_F(RaftCoreTest, test_2) {
     ASSERT_EQ(core.role(), ReplicaRole::LEADER);
     RaftEffects effects;
     auto [status, new_index] =
-        core.propose(ProposeParam::write(WriteOpType::PUT, "1", "1"), effects);
+        core.propose(WriteProposal{WriteOpType::PUT, "1", "1"}, effects);
     ASSERT_EQ(status, Status::OK());
     status = drive_raft_effects_(persist, effects);
     ASSERT_EQ(status, Status::OK()) << status.to_string();
@@ -152,7 +152,7 @@ TEST_F(RaftCoreTest, RecoveringBlocksElectionVoteAndProposeUntilCatchUp) {
         PeerMember{"leader", leader_id, {}},
         PeerMember{"self", replica_id_, {}},
     };
-    PersistEngine persist = make_engine();
+    TestReplicaStore persist = make_engine_();
     Status persist_status = persist.init();
     ASSERT_EQ(persist_status, Status::OK());
 
@@ -177,7 +177,7 @@ TEST_F(RaftCoreTest, RecoveringBlocksElectionVoteAndProposeUntilCatchUp) {
 
     RaftEffects propose_effects;
     auto [status, new_index] = core.propose(
-        ProposeParam::write(WriteOpType::PUT, "k", "v"), propose_effects);
+        WriteProposal{WriteOpType::PUT, "k", "v"}, propose_effects);
     ASSERT_TRUE(status.fail());
     ASSERT_EQ(new_index, -1);
 
@@ -198,7 +198,7 @@ TEST_F(RaftCoreTest, RecoveringBlocksElectionVoteAndProposeUntilCatchUp) {
 }
 
 TEST_F(RaftCoreTest, RecoveringFinishesWhenSnapshotCoversTarget) {
-    PersistEngine persist = make_engine();
+    TestReplicaStore persist = make_engine_();
     Status status = persist.init();
     ASSERT_EQ(status, Status::OK());
 
@@ -233,7 +233,7 @@ TEST_F(RaftCoreTest, RecoveringFinishesWhenSnapshotCoversTarget) {
 
 TEST_F(RaftCoreTest,
        HandleAppendEntriesRewritesWalWhenLeaderOverwritesConflict) {
-    PersistEngine persist = make_engine();
+    TestReplicaStore persist = make_engine_();
     Status status = persist.init();
     ASSERT_EQ(status, Status::OK());
 
@@ -278,44 +278,6 @@ TEST_F(RaftCoreTest,
         leader_entries[1],
     };
     ASSERT_EQ(actual_entries, expected_entries);
-}
-
-TEST_F(RaftCoreTest, FindRequestTracksLogOverwrite) {
-    LogEntry kept = make_entry(1, 1, WriteOpType::PUT, "k1", "v1");
-    kept.request_id = "req-kept";
-    LogEntry old_conflict = make_entry(1, 2, WriteOpType::PUT, "k2", "old");
-    old_conflict.request_id = "req-old";
-    LogEntry replacement = make_entry(2, 2, WriteOpType::PUT, "k2", "new");
-    replacement.request_id = "req-new";
-
-    ReplicaID leader_id{101, 7, 1};
-    RaftCore core{replica_id_,
-                  {PeerMember{"leader", leader_id, {}}, PeerMember{"self", replica_id_, {}}}};
-    core.update_raft_meta(RaftMeta{2, std::nullopt});
-    core.update_log_entries({kept, old_conflict});
-
-    const LogEntry* found = core.find_request("req-kept");
-    ASSERT_NE(found, nullptr);
-    EXPECT_EQ(found->index, 1);
-    found = core.find_request("req-old");
-    ASSERT_NE(found, nullptr);
-    EXPECT_EQ(found->index, 2);
-    EXPECT_EQ(core.find_request("req-new"), nullptr);
-
-    AppendEntriesResult result;
-    RaftEffects effects;
-    core.handle_append_entries(
-            AppendEntriesParam{leader_id, replica_id_, 2, {replacement}, 1, 1, 2}, result, effects);
-    ASSERT_TRUE(result.success);
-
-    found = core.find_request("req-kept");
-    ASSERT_NE(found, nullptr);
-    EXPECT_EQ(found->index, 1);
-    EXPECT_EQ(core.find_request("req-old"), nullptr);
-    found = core.find_request("req-new");
-    ASSERT_NE(found, nullptr);
-    EXPECT_EQ(found->index, 2);
-    EXPECT_EQ(found->value, "new");
 }
 
 TEST_F(RaftCoreTest, RequestVoteFromNonVoterDoesNotBumpTerm) {
@@ -432,7 +394,7 @@ TEST_F(RaftCoreTest, JoiningReplicaAcceptsSnapshotFromKnownLeader) {
 
 TEST_F(RaftCoreTest,
        BecomeLeaderNoopWalAppendFailureIsReturnedByEffectsDriver) {
-    PersistEngine persist = make_engine();
+    TestReplicaStore persist = make_engine_();
     Status status = persist.init();
     ASSERT_EQ(status, Status::OK());
 
@@ -455,7 +417,7 @@ TEST_F(RaftCoreTest,
 }
 
 TEST_F(RaftCoreTest, InstallLocalSnapshotDoesNotSaveRaftMeta) {
-    PersistEngine persist = make_engine();
+    TestReplicaStore persist = make_engine_();
     Status status = persist.init();
     ASSERT_EQ(status, Status::OK());
 
@@ -474,7 +436,7 @@ TEST_F(RaftCoreTest, InstallLocalSnapshotDoesNotSaveRaftMeta) {
 }
 
 TEST_F(RaftCoreTest, InstallLeaderSnapshotStepsDownAndPersistsHigherTerm) {
-    PersistEngine persist = make_engine();
+    TestReplicaStore persist = make_engine_();
     Status status = persist.init();
     ASSERT_EQ(status, Status::OK());
 

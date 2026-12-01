@@ -1,4 +1,4 @@
-#include "storage/persist/persist_engine.h"
+#include "test/storage/persist/replica_store_test_util.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -23,7 +23,6 @@
 #include "storage/model/model.h"
 #include "storage/persist/snapshot_store.h"
 #include "storage/raft/state_machine/kv_state_machine.h"
-#include "storage/raft/state_machine/state_machine.h"
 #include "test/storage/persist/snapshot_test_util.h"
 #include "test/test_env.h"
 
@@ -52,7 +51,7 @@ namespace {
 
 
 */
-class PersistEngineTest : public ::testing::Test {
+class ReplicaStoreTest : public ::testing::Test {
 protected:
     void SetUp() override {
         base_dir_ = adviskv::test::make_unique_test_dir("persist", sequence_++);
@@ -64,8 +63,8 @@ protected:
         fs::remove_all(base_dir_, ec);
     }
 
-    PersistEngine make_engine() const {
-        return PersistEngine(base_dir_.string(), replica_id_);
+    TestReplicaStore make_engine_() const {
+        return TestReplicaStore(base_dir_.string(), replica_id_);
     }
 
     fs::path wal_path_() const {
@@ -119,7 +118,7 @@ protected:
     ReplicaID replica_id_{101, 7, 2};
 };
 
-TEST_F(PersistEngineTest, PersistencePathsKeepExistingReplicaLayout) {
+TEST_F(ReplicaStoreTest, PersistencePathsKeepExistingReplicaLayout) {
     const fs::path dir = adviskv::replica_dir(base_dir_, replica_id_);
     EXPECT_EQ(dir, base_dir_ / "101-7");
     EXPECT_EQ(adviskv::replica_dir(base_dir_, ReplicaID{101, 7, 9}), dir);
@@ -132,8 +131,8 @@ TEST_F(PersistEngineTest, PersistencePathsKeepExistingReplicaLayout) {
 }
 
 // 测试一下append_wal_batch和read_wal_batch是否可以正常运行
-TEST_F(PersistEngineTest, AppendWalBatchAndReadBackEntries) {
-    PersistEngine engine = make_engine();
+TEST_F(ReplicaStoreTest, AppendWalBatchAndReadBackEntries) {
+    TestReplicaStore engine = make_engine_();
     Status status = engine.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
@@ -162,8 +161,8 @@ TEST_F(PersistEngineTest, AppendWalBatchAndReadBackEntries) {
 }
 
 // 检测配置变更 WAL entry 里的成员字段可以完整持久化和读取。
-TEST_F(PersistEngineTest, ConfigChangeWalPersistsMemberFields) {
-    PersistEngine engine = make_engine();
+TEST_F(ReplicaStoreTest, ConfigChangeWalPersistsMemberFields) {
+    TestReplicaStore engine = make_engine_();
     Status status = engine.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
@@ -189,8 +188,8 @@ TEST_F(PersistEngineTest, ConfigChangeWalPersistsMemberFields) {
 }
 
 // 测试一下save_raft_meta和load_raft_meta是否可以正常运行
-TEST_F(PersistEngineTest, SaveAndLoadRaftMeta) {
-    PersistEngine engine = make_engine();
+TEST_F(ReplicaStoreTest, SaveAndLoadRaftMeta) {
+    TestReplicaStore engine = make_engine_();
     Status status = engine.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
@@ -208,15 +207,15 @@ TEST_F(PersistEngineTest, SaveAndLoadRaftMeta) {
 }
 
 // MapEngine的状态机应用no-op entry，然后走快照，检测快照内容是否正确
-TEST_F(PersistEngineTest, LoadSnapshotMetaWithoutLoadingKvs) {
-    PersistEngine engine = make_engine();
+TEST_F(ReplicaStoreTest, LoadSnapshotMetaWithoutLoadingKvs) {
+    TestReplicaStore engine = make_engine_();
     Status status = engine.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
     KvStateMachine state_machine(EngineType::MAP);
     ASSERT_TRUE(
         state_machine.apply(make_entry_(4, 12, WriteOpType::NONE, "", "")).ok());
-    status = test::write_state_machine_snapshot(engine.snapshot(), state_machine);
+    status = test::write_state_machine_snapshot(engine.snapshot(), state_machine, SnapshotHeader{12, 4, {}});
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
     SnapshotHeaderPtr actual = std::make_shared<SnapshotHeader>();
@@ -237,8 +236,8 @@ TEST_F(PersistEngineTest, LoadSnapshotMetaWithoutLoadingKvs) {
 }
 
 // 检测 snapshot 会持久化当前 Raft membership，且 member 区域不会影响后续 KV 读取。
-TEST_F(PersistEngineTest, SnapshotPersistsRaftMembersBeforeKvs) {
-    PersistEngine engine = make_engine();
+TEST_F(ReplicaStoreTest, SnapshotPersistsRaftMembersBeforeKvs) {
+    TestReplicaStore engine = make_engine_();
     Status status = engine.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
@@ -253,7 +252,7 @@ TEST_F(PersistEngineTest, SnapshotPersistsRaftMembersBeforeKvs) {
                        RaftMemberType::LEARNER},
     };
 
-    status = test::write_state_machine_snapshot(engine.snapshot(), state_machine, members);
+    status = test::write_state_machine_snapshot(engine.snapshot(), state_machine, SnapshotHeader{21, 5, members});
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
     SnapshotHeaderPtr actual = std::make_shared<SnapshotHeader>();
@@ -273,8 +272,8 @@ TEST_F(PersistEngineTest, SnapshotPersistsRaftMembersBeforeKvs) {
 }
 
 // open 后直接读 KV 和 Request，不能靠测试 helper 再 load 一次掩盖初始化问题。
-TEST_F(PersistEngineTest, OpenSnapshotReaderInitializesHeaderAndRecords) {
-    PersistEngine engine = make_engine();
+TEST_F(ReplicaStoreTest, OpenSnapshotReaderInitializesHeaderAndRecords) {
+    TestReplicaStore engine = make_engine_();
     ASSERT_TRUE(engine.init().ok());
 
     KvStateMachine state_machine(EngineType::MAP);
@@ -284,7 +283,7 @@ TEST_F(PersistEngineTest, OpenSnapshotReaderInitializesHeaderAndRecords) {
     const std::vector<RaftMember> members = {
             RaftMember{PeerMember{"node-2", replica_id_, Endpoint{"127.0.0.1", 5002}}, RaftMemberType::VOTER},
     };
-    ASSERT_TRUE(test::write_state_machine_snapshot(engine.snapshot(), state_machine, members).ok());
+    ASSERT_TRUE(test::write_state_machine_snapshot(engine.snapshot(), state_machine, SnapshotHeader{20, 5, members}).ok());
 
     std::unique_ptr<SnapshotFileReader> reader;
     bool exists = false;
@@ -318,12 +317,12 @@ TEST_F(PersistEngineTest, OpenSnapshotReaderInitializesHeaderAndRecords) {
               RequestRecord::request_payload_hash(WriteOpType::PUT, entry.key, entry.value));
 }
 
-TEST_F(PersistEngineTest, OpenMissingSnapshotClearsPreviousReader) {
-    PersistEngine engine = make_engine();
+TEST_F(ReplicaStoreTest, OpenMissingSnapshotClearsPreviousReader) {
+    TestReplicaStore engine = make_engine_();
     ASSERT_TRUE(engine.init().ok());
     KvStateMachine state_machine(EngineType::MAP);
     ASSERT_TRUE(state_machine.apply(make_entry_(1, 1, WriteOpType::PUT, "key", "value")).ok());
-    ASSERT_TRUE(test::write_state_machine_snapshot(engine.snapshot(), state_machine).ok());
+    ASSERT_TRUE(test::write_state_machine_snapshot(engine.snapshot(), state_machine, SnapshotHeader{1, 1, {}}).ok());
 
     std::unique_ptr<SnapshotFileReader> reader;
     bool exists = false;
@@ -338,8 +337,8 @@ TEST_F(PersistEngineTest, OpenMissingSnapshotClearsPreviousReader) {
 }
 
 // 搞4个entry，然后用 rewrite 只保留快照之后的两个，检测 read_wal_batch 是否正确
-TEST_F(PersistEngineTest, RewriteWalKeepsEntriesAfterSnapshotIndex) {
-    PersistEngine engine = make_engine();
+TEST_F(ReplicaStoreTest, RewriteWalKeepsEntriesAfterSnapshotIndex) {
+    TestReplicaStore engine = make_engine_();
     Status status = engine.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
@@ -371,8 +370,8 @@ TEST_F(PersistEngineTest, RewriteWalKeepsEntriesAfterSnapshotIndex) {
 //  读取快照是否没有问题;
 //  跑快照后用 rewrite 对齐 wal（只保留快照之后的日志），这个是否没有问题
 //  persist在 rewrite 之后剩下的wal，是否没有问题
-TEST_F(PersistEngineTest, WriteSnapshotAndRewriteWalPersistsSnapshotAndShrinksWal) {
-    PersistEngine engine = make_engine();
+TEST_F(ReplicaStoreTest, WriteSnapshotAndRewriteWalPersistsSnapshotAndShrinksWal) {
+    TestReplicaStore engine = make_engine_();
     Status status = engine.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
@@ -389,7 +388,7 @@ TEST_F(PersistEngineTest, WriteSnapshotAndRewriteWalPersistsSnapshotAndShrinksWa
     ASSERT_TRUE(state_machine.apply(make_entry_(3, 11, WriteOpType::PUT, "a", "1")).ok());
     ASSERT_TRUE(state_machine.apply(make_entry_(3, 12, WriteOpType::PUT, "b", "2")).ok());
 
-    status = test::write_state_machine_snapshot(engine.snapshot(), state_machine);
+    status = test::write_state_machine_snapshot(engine.snapshot(), state_machine, SnapshotHeader{12, 3, {}});
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     status = engine.wal().rewrite({entries[2]});
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
@@ -416,8 +415,8 @@ TEST_F(PersistEngineTest, WriteSnapshotAndRewriteWalPersistsSnapshotAndShrinksWa
 }
 
 // 走快照之后，搞一个新的enginie去进行recover，检测recover的内容是否可以
-TEST_F(PersistEngineTest, RecoverLoadsSnapshotMetaAndWalTogether) {
-    PersistEngine engine = make_engine();
+TEST_F(ReplicaStoreTest, RecoverLoadsSnapshotMetaAndWalTogether) {
+    TestReplicaStore engine = make_engine_();
     Status status = engine.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
@@ -432,21 +431,21 @@ TEST_F(PersistEngineTest, RecoverLoadsSnapshotMetaAndWalTogether) {
 
     status = engine.wal().append_batch(wal_entries);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
-    status = test::write_state_machine_snapshot(engine.snapshot(), state_machine);
+    status = test::write_state_machine_snapshot(engine.snapshot(), state_machine, SnapshotHeader{13, 4, {}});
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     status = engine.raft_meta().save(meta);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
-    PersistEngine recovered_engine = make_engine();
+    TestReplicaStore recovered_engine = make_engine_();
     status = recovered_engine.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
-    PersistEngine::RecoverResult result;
+    TestReplicaStore::RecoverResult result;
     status = recovered_engine.recover(result);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
-    ASSERT_NE(result.snapshot, nullptr);
-    EXPECT_EQ(result.snapshot->apply_index, 13);
-    EXPECT_EQ(result.snapshot->apply_term, 4);
+    ASSERT_TRUE(result.snapshot.has_value());
+    EXPECT_EQ(result.snapshot->header.apply_index, 13);
+    EXPECT_EQ(result.snapshot->header.apply_term, 4);
     std::vector<KV> loaded_kvs;
     status = test::for_each_snapshot_kv(recovered_engine.snapshot(),
                                         [&loaded_kvs](const Key& key, const Value& value) -> Status {
@@ -465,13 +464,13 @@ TEST_F(PersistEngineTest, RecoverLoadsSnapshotMetaAndWalTogether) {
 }
 
 // 检测关于recover的场景下: 对于一个正常的信息是否可以判断recover正确
-TEST_F(PersistEngineTest, RecoverLoadsCompleteWalWithoutRepair) {
+TEST_F(ReplicaStoreTest, RecoverLoadsCompleteWalWithoutRepair) {
     const std::vector<LogEntry> entries = {
             make_entry_(1, 1, WriteOpType::PUT, "normal-1", "v1"),
             make_entry_(1, 2, WriteOpType::PUT, "normal-2", "v2"),
     };
     {
-        PersistEngine engine = make_engine();
+        TestReplicaStore engine = make_engine_();
         Status status = engine.init();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
         status = engine.wal().append_batch(entries);
@@ -483,10 +482,10 @@ TEST_F(PersistEngineTest, RecoverLoadsCompleteWalWithoutRepair) {
     }
     const uintmax_t wal_size_before = fs::file_size(wal_path_());
 
-    PersistEngine recovered_engine = make_engine();
+    TestReplicaStore recovered_engine = make_engine_();
     Status status = recovered_engine.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
-    PersistEngine::RecoverResult result;
+    TestReplicaStore::RecoverResult result;
     status = recovered_engine.recover(result);
 
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
@@ -496,13 +495,13 @@ TEST_F(PersistEngineTest, RecoverLoadsCompleteWalWithoutRepair) {
 }
 
 // 写2条entry后追加半条partial record，recover应保留可信前缀并进入recovering
-TEST_F(PersistEngineTest, RecoverTruncatesUncommittedPartialWalTail) {
+TEST_F(ReplicaStoreTest, RecoverTruncatesUncommittedPartialWalTail) {
     const std::vector<LogEntry> entries = {
             make_entry_(1, 1, WriteOpType::PUT, "tail-1", "v1"),
             make_entry_(1, 2, WriteOpType::PUT, "tail-2", "v2"),
     };
     {
-        PersistEngine engine = make_engine();
+        TestReplicaStore engine = make_engine_();
         Status status = engine.init();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
         status = engine.wal().append_batch(entries);
@@ -518,10 +517,10 @@ TEST_F(PersistEngineTest, RecoverTruncatesUncommittedPartialWalTail) {
     append_raw_bytes_(wal_path_(), partial);
     ASSERT_GT(fs::file_size(wal_path_()), valid_wal_size);
 
-    PersistEngine recovered_engine = make_engine();
+    TestReplicaStore recovered_engine = make_engine_();
     Status status = recovered_engine.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
-    PersistEngine::RecoverResult result;
+    TestReplicaStore::RecoverResult result;
     status = recovered_engine.recover(result);
 
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
@@ -536,10 +535,10 @@ TEST_F(PersistEngineTest, RecoverTruncatesUncommittedPartialWalTail) {
 }
 
 // 写1条entry后追加1条CRC错误entry，recover应保留可信前缀并进入recovering
-TEST_F(PersistEngineTest, RecoverTruncatesUncommittedCrcMismatch) {
+TEST_F(ReplicaStoreTest, RecoverTruncatesUncommittedCrcMismatch) {
     const LogEntry committed = make_entry_(1, 1, WriteOpType::PUT, "crc-1", "v1");
     {
-        PersistEngine engine = make_engine();
+        TestReplicaStore engine = make_engine_();
         Status status = engine.init();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
         status = engine.wal().append(committed);
@@ -552,10 +551,10 @@ TEST_F(PersistEngineTest, RecoverTruncatesUncommittedCrcMismatch) {
     const uintmax_t valid_wal_size = fs::file_size(wal_path_());
     append_raw_bytes_(wal_path_(), encode_wal_record_with_bad_crc_(make_entry_(1, 2, WriteOpType::PUT, "crc-2", "v2")));
 
-    PersistEngine recovered_engine = make_engine();
+    TestReplicaStore recovered_engine = make_engine_();
     Status status = recovered_engine.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
-    PersistEngine::RecoverResult result;
+    TestReplicaStore::RecoverResult result;
     status = recovered_engine.recover(result);
 
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
@@ -565,13 +564,13 @@ TEST_F(PersistEngineTest, RecoverTruncatesUncommittedCrcMismatch) {
 }
 
 // WAL在index=2处CRC损坏，recover应保留损坏前的可信前缀并进入recovering
-TEST_F(PersistEngineTest, RecoverTruncatesCommittedCorruptionForRaftCatchUp) {
+TEST_F(ReplicaStoreTest, RecoverTruncatesCommittedCorruptionForRaftCatchUp) {
     const LogEntry entry1 = make_entry_(1, 1, WriteOpType::PUT, "committed-1", "v1");
     const std::vector<uint8_t> bad_entry2 =
             encode_wal_record_with_bad_crc_(make_entry_(1, 2, WriteOpType::PUT, "committed-2", "v2"));
     const std::vector<uint8_t> entry3 = encode_wal_record_(make_entry_(1, 3, WriteOpType::PUT, "committed-3", "v3"));
     {
-        PersistEngine engine = make_engine();
+        TestReplicaStore engine = make_engine_();
         Status status = engine.init();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
         status = engine.wal().append(entry1);
@@ -585,10 +584,10 @@ TEST_F(PersistEngineTest, RecoverTruncatesCommittedCorruptionForRaftCatchUp) {
     append_raw_bytes_(wal_path_(), entry3);
     const uintmax_t first_record_size = fs::file_size(wal_path_()) - bad_entry2.size() - entry3.size();
 
-    PersistEngine recovered_engine = make_engine();
+    TestReplicaStore recovered_engine = make_engine_();
     Status status = recovered_engine.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
-    PersistEngine::RecoverResult result;
+    TestReplicaStore::RecoverResult result;
     status = recovered_engine.recover(result);
 
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
@@ -605,12 +604,12 @@ TEST_F(PersistEngineTest, RecoverTruncatesCommittedCorruptionForRaftCatchUp) {
 
 // 第一次recover修复损坏WAL后，第二次recover看到的是已修复的可信WAL。
 // 当前设计不持久化recovering marker，因此第二次recover不会继续返回need_recover。
-TEST_F(PersistEngineTest, RecoverContinuesCatchUpAfterCrashDuringRecovering) {
+TEST_F(ReplicaStoreTest, RecoverContinuesCatchUpAfterCrashDuringRecovering) {
     const LogEntry entry1 = make_entry_(1, 1, WriteOpType::PUT, "recovering-crash-1", "v1");
     const std::vector<uint8_t> bad_entry2 =
             encode_wal_record_with_bad_crc_(make_entry_(1, 2, WriteOpType::PUT, "recovering-crash-2", "v2"));
     {
-        PersistEngine engine = make_engine();
+        TestReplicaStore engine = make_engine_();
         Status status = engine.init();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
         status = engine.wal().append(entry1);
@@ -624,10 +623,10 @@ TEST_F(PersistEngineTest, RecoverContinuesCatchUpAfterCrashDuringRecovering) {
     const uintmax_t first_record_size = fs::file_size(wal_path_()) - bad_entry2.size();
 
     {
-        PersistEngine first_recover = make_engine();
+        TestReplicaStore first_recover = make_engine_();
         Status status = first_recover.init();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
-        PersistEngine::RecoverResult result;
+        TestReplicaStore::RecoverResult result;
         status = first_recover.recover(result);
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
         EXPECT_TRUE(result.need_recover);
@@ -636,10 +635,10 @@ TEST_F(PersistEngineTest, RecoverContinuesCatchUpAfterCrashDuringRecovering) {
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     }
 
-    PersistEngine second_recover = make_engine();
+    TestReplicaStore second_recover = make_engine_();
     Status status = second_recover.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
-    PersistEngine::RecoverResult result;
+    TestReplicaStore::RecoverResult result;
     status = second_recover.recover(result);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     EXPECT_FALSE(result.need_recover);
@@ -648,10 +647,10 @@ TEST_F(PersistEngineTest, RecoverContinuesCatchUpAfterCrashDuringRecovering) {
 }
 
 // 写1条entry后追加非法data_len(-1)，recover应保留可信前缀并进入recovering
-TEST_F(PersistEngineTest, RecoverHandlesInvalidWalDataLenByCommitIndex) {
+TEST_F(ReplicaStoreTest, RecoverHandlesInvalidWalDataLenByCommitIndex) {
     const LogEntry committed = make_entry_(1, 1, WriteOpType::PUT, "len-1", "v1");
     {
-        PersistEngine engine = make_engine();
+        TestReplicaStore engine = make_engine_();
         Status status = engine.init();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
         status = engine.wal().append(committed);
@@ -666,10 +665,10 @@ TEST_F(PersistEngineTest, RecoverHandlesInvalidWalDataLenByCommitIndex) {
     append_raw_value_<int32_t>(invalid_len, -1);
     append_raw_bytes_(wal_path_(), invalid_len);
 
-    PersistEngine recovered_engine = make_engine();
+    TestReplicaStore recovered_engine = make_engine_();
     Status status = recovered_engine.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
-    PersistEngine::RecoverResult result;
+    TestReplicaStore::RecoverResult result;
     status = recovered_engine.recover(result);
 
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
@@ -678,9 +677,9 @@ TEST_F(PersistEngineTest, RecoverHandlesInvalidWalDataLenByCommitIndex) {
     EXPECT_EQ(fs::file_size(wal_path_()), valid_wal_size);
 }
 
-TEST_F(PersistEngineTest, RecoverSnapshotAndWalAfterWriteSnapshot) {
+TEST_F(ReplicaStoreTest, RecoverSnapshotAndWalAfterWriteSnapshot) {
     // write_snapshot 不再截断 WAL，写完 snapshot 后 recover 会过滤掉快照前缀。
-    PersistEngine engine = make_engine();
+    TestReplicaStore engine = make_engine_();
     Status status = engine.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
@@ -698,24 +697,24 @@ TEST_F(PersistEngineTest, RecoverSnapshotAndWalAfterWriteSnapshot) {
 
     KvStateMachine state_machine(EngineType::MAP);
     for (size_t i = 0; i < 2; ++i) {
-        status = state_machine.apply(entries[i]);
+        status = state_machine.apply(entries[i]).status;
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     }
-    PersistEngine snapshot_writer = make_engine();
+    TestReplicaStore snapshot_writer = make_engine_();
     status = snapshot_writer.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
-    status = test::write_state_machine_snapshot(snapshot_writer.snapshot(), state_machine);
+    status = test::write_state_machine_snapshot(snapshot_writer.snapshot(), state_machine, SnapshotHeader{2, 1, {}});
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     ASSERT_TRUE(snapshot_writer.close().ok());
 
     // 重启 recover：snapshot 写完，recover 会过滤掉 snapshot 之前的 WAL 条目
-    PersistEngine recovered = make_engine();
+    TestReplicaStore recovered = make_engine_();
     ASSERT_TRUE(recovered.init().ok());
-    PersistEngine::RecoverResult res;
+    TestReplicaStore::RecoverResult res;
     ASSERT_TRUE(recovered.recover(res).ok());
-    ASSERT_NE(res.snapshot, nullptr);
-    ASSERT_EQ(res.snapshot->apply_index, 2);
-    ASSERT_EQ(res.snapshot->apply_term, 1);
+    ASSERT_TRUE(res.snapshot.has_value());
+    ASSERT_EQ(res.snapshot->header.apply_index, 2);
+    ASSERT_EQ(res.snapshot->header.apply_term, 1);
     ASSERT_EQ(res.wal_entries.size(), 2U);
     EXPECT_EQ(res.wal_entries[0].index, 3);
     EXPECT_EQ(res.wal_entries[1].index, 4);
@@ -729,14 +728,14 @@ TEST_F(PersistEngineTest, RecoverSnapshotAndWalAfterWriteSnapshot) {
     EXPECT_EQ(reread[1].index, 4);
 }
 // TODO check
-TEST_F(PersistEngineTest, RecoverRewritesWalWhenSnapshotPrefixAndCorruptionCoexist) {
+TEST_F(ReplicaStoreTest, RecoverRewritesWalWhenSnapshotPrefixAndCorruptionCoexist) {
     const std::vector<LogEntry> entries = {
             make_entry_(1, 1, WriteOpType::PUT, "snap-1", "v1"),
             make_entry_(1, 2, WriteOpType::PUT, "snap-2", "v2"),
     };
 
     {
-        PersistEngine engine = make_engine();
+        TestReplicaStore engine = make_engine_();
         Status status = engine.init();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
         status = engine.wal().append_batch(entries);
@@ -744,10 +743,10 @@ TEST_F(PersistEngineTest, RecoverRewritesWalWhenSnapshotPrefixAndCorruptionCoexi
 
         KvStateMachine state_machine(EngineType::MAP);
         for (const LogEntry& entry : entries) {
-            status = state_machine.apply(entry);
+            status = state_machine.apply(entry).status;
             ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
         }
-        status = test::write_state_machine_snapshot(engine.snapshot(), state_machine);
+        status = test::write_state_machine_snapshot(engine.snapshot(), state_machine, SnapshotHeader{2, 1, {}});
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
         ASSERT_TRUE(engine.close().ok());
     }
@@ -756,11 +755,11 @@ TEST_F(PersistEngineTest, RecoverRewritesWalWhenSnapshotPrefixAndCorruptionCoexi
     append_raw_bytes_(wal_path_(), encode_wal_record_(entries[1]));
     append_raw_bytes_(wal_path_(), encode_wal_record_with_bad_crc_(make_entry_(1, 3, WriteOpType::PUT, "bad", "bad")));
 
-    PersistEngine recovered = make_engine();
+    TestReplicaStore recovered = make_engine_();
     Status status = recovered.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
-    PersistEngine::RecoverResult result;
+    TestReplicaStore::RecoverResult result;
     status = recovered.recover(result);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     EXPECT_TRUE(result.need_recover);
@@ -787,9 +786,9 @@ void write_reference_snapshot(const fs::path& base_dir, const ReplicaID& replica
     KvStateMachine state_machine(EngineType::MAP);
     ASSERT_TRUE(state_machine.apply(LogEntry{1, 1, WriteOpType::PUT, "tk", "tv"}).ok());
     ASSERT_TRUE(state_machine.apply(LogEntry{1, 2, WriteOpType::PUT, "tk2", "tv2"}).ok());
-    PersistEngine engine(base_dir.string(), replica_id);
+    TestReplicaStore engine(base_dir.string(), replica_id);
     ASSERT_TRUE(engine.init().ok());
-    ASSERT_TRUE(test::write_state_machine_snapshot(engine.snapshot(), state_machine).ok());
+    ASSERT_TRUE(test::write_state_machine_snapshot(engine.snapshot(), state_machine, SnapshotHeader{2, 1, {}}).ok());
     ASSERT_TRUE(engine.close().ok());
 }
 
@@ -825,33 +824,33 @@ constexpr size_t K_TOTAL_LEN_FROM_END = 4 + 8;
 
 }  // namespace
 
-TEST_F(PersistEngineTest, SnapshotLoadRejectsCorruptedTailMagic) {
+TEST_F(ReplicaStoreTest, SnapshotLoadRejectsCorruptedTailMagic) {
     write_reference_snapshot(base_dir_, replica_id_);
     patch_from_tail(snapshot_path_of(base_dir_, replica_id_), K_TAIL_MAGIC_FROM_END, 0x01);
 
-    PersistEngine engine = make_engine();
+    TestReplicaStore engine = make_engine_();
     ASSERT_TRUE(engine.init().ok());
     SnapshotHeaderPtr snapshot;
     Status status = engine.snapshot().load_header(snapshot);
     EXPECT_TRUE(status.fail()) << test::status_debug_string(status);
 }
 
-TEST_F(PersistEngineTest, SnapshotLoadRejectsBogusTotalLen) {
+TEST_F(ReplicaStoreTest, SnapshotLoadRejectsBogusTotalLen) {
     write_reference_snapshot(base_dir_, replica_id_);
     // 只动 total_len 的最低字节：文件没变，声明的总长对不上实际大小。
     patch_from_tail(snapshot_path_of(base_dir_, replica_id_), K_TOTAL_LEN_FROM_END, 0x10);
 
-    PersistEngine engine = make_engine();
+    TestReplicaStore engine = make_engine_();
     ASSERT_TRUE(engine.init().ok());
     SnapshotHeaderPtr snapshot;
     Status status = engine.snapshot().load_header(snapshot);
     EXPECT_TRUE(status.fail()) << test::status_debug_string(status);
 }
 
-TEST_F(PersistEngineTest, OpenSnapshotReaderRejectsBodyCrcMismatch) {
+TEST_F(ReplicaStoreTest, OpenSnapshotReaderRejectsBodyCrcMismatch) {
     write_reference_snapshot(base_dir_, replica_id_);
 
-    PersistEngine engine = make_engine();
+    TestReplicaStore engine = make_engine_();
     ASSERT_TRUE(engine.init().ok());
     std::unique_ptr<SnapshotFileReader> reader;
     bool exists = false;
@@ -873,7 +872,7 @@ TEST_F(PersistEngineTest, OpenSnapshotReaderRejectsBodyCrcMismatch) {
     EXPECT_EQ(snapshot, nullptr);
 }
 
-TEST_F(PersistEngineTest, ReceivedSnapshotPublishRejectsBodyCrcMismatch) {
+TEST_F(ReplicaStoreTest, ReceivedSnapshotPublishRejectsBodyCrcMismatch) {
     // 这条走接收发布路径：rename 前的 verify 是全文件 crc 重放，body 里
     // 改一个字节（不动 trailer）也必须被拦住，坏文件不许发布。
     // 参考快照写在另一个目录下（目录名只看 table_id+shard_index，所以换个
@@ -887,7 +886,7 @@ TEST_F(PersistEngineTest, ReceivedSnapshotPublishRejectsBodyCrcMismatch) {
     // 改这里会触发 body_crc 校验失败，而 trailer 保持完好。
     patch_at(received, 28, 0x01);
 
-    PersistEngine engine = make_engine();
+    TestReplicaStore engine = make_engine_();
     ASSERT_TRUE(engine.init().ok());
     InstallSnapshotParam param;
     param.from_replica_id = replica_id_;

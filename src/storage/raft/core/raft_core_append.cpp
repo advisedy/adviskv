@@ -1,6 +1,7 @@
 #include <optional>
 #include <utility>
 
+#include "common/constants.h"
 #include "common/define.h"
 #include "common/log.h"
 #include "common/metrics/metrics.h"
@@ -218,7 +219,7 @@ Status RaftCore::handle_append_response(const ReplicaID& from, const AppendEntri
         return Status::NOT_LEADER("higher term");
     }
 
-    if (sent_param.read_id != 0) {
+    if (sent_param.read_id != K_INVALID_READ_ID) {
         if (sent_param.term != election_.current_term() || !election_.is_leader()) {
             return Status::OK();
         }

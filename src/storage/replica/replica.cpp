@@ -1,304 +1,487 @@
 #include "storage/replica/replica.h"
 
 #include <algorithm>
-#include <filesystem>
-#include <memory>
-#include <mutex>
-#include <unordered_set>
 #include <utility>
 
 #include "common/constants.h"
 #include "common/define.h"
 #include "common/log.h"
 #include "common/metrics/metrics.h"
-#include "common/model/model.h"
-#include "common/oper_gate.h"
-#include "common/path.h"
-#include "common/status.h"
-#include "common/types.h"
-#include "storage/model/param.h"
-#include "storage/persist/persist_engine.h"
-#include "storage/raft/core/raft_core.h"
-#include "storage/raft/state_machine/kv_state_machine.h"
-#include "storage/raft/state_machine/state_machine.h"
-#include "storage/replica/replica_loop.h"
-#include "storage/replica/replica_message_dispatcher.h"
 
 namespace adviskv::storage {
 
-Replica::Replica() = default;
+Replica::Replica(const ReplicaInitParam& param)
+        : replica_id_(param.replica_id),
+          raft_core_(param.replica_id, param.members),
+          store_(param.runtime.data_dir, param.replica_id),
+          state_machine_(param.engine_type),
+          snapshot_log_limit_(param.runtime.raft_do_snapshot_limit) {}
 
-Replica::~Replica() { shutdown(); }
-
-namespace {
-
-bool disk_has_replica_state(const ReplicaInitParam& param) {
-    const std::filesystem::path dir = adviskv::replica_dir(param.runtime.data_dir, param.replica_id);
-    std::error_code ec;
-    return std::filesystem::exists(adviskv::wal_file(dir), ec) ||
-           std::filesystem::exists(adviskv::raft_meta_file(dir), ec) ||
-           std::filesystem::exists(adviskv::snapshot_file(dir), ec);
-}
-
-}  // namespace
-
-Status Replica::init(const ReplicaInitParam& param) {
-    shard_id_ = ShardID{param.replica_id.table_id, param.replica_id.shard_index};
-    replica_id_ = param.replica_id;
-
-    local_state_.store(disk_has_replica_state(param) ? LocalState::AWAITING_RECOVER : LocalState::CREATED);
-
-    persist_ = std::make_unique<PersistEngine>(param.runtime.data_dir, param.replica_id);
-    RETURN_IF_INVALID_STATUS(persist_->init())
-
-    state_machine_ = std::make_unique<KvStateMachine>(param.engine_type);
-
-    raft_core_ = std::make_unique<RaftCore>(param.replica_id, param.members);
-    message_dispatcher_ = std::make_unique<ReplicaMessageDispatcher>(param.runtime.raft_rpc_timeout_ms, *persist_,
-                                                                     [this](Event event) {
-                                                                         if (loop_) {
-                                                                             loop_->submit_async(std::move(event));
-                                                                         }
-                                                                     });
-    runtime_info_.set_builder([this]() {
-        auto info = std::make_shared<ReplicaRuntimeInfo>();
-        info->role = raft_core_->role();
-        info->current_term = raft_core_->current_term();
-        info->members = raft_core_->raft_members();
-        info->snapshot_index = raft_core_->snapshot_index();
-        info->snapshot_term = raft_core_->snapshot_term();
-        info->commit_index = raft_core_->commit_index();
-        info->last_applied = raft_core_->last_applied();
-        info->is_recovering = raft_core_->is_recovering();
-        return info;
-    });
-    runtime_info_.refresh();
-    loop_ = std::make_unique<ReplicaLoop>(
-            replica_id_, *raft_core_, *persist_, *state_machine_, *message_dispatcher_,
-            FaultReporter([this](Status status) { return fault_if_fail(std::move(status)); },
-                          [this](Status status) { report_fault(std::move(status)); }),
-            param.runtime.raft_do_snapshot_limit, [this]() { runtime_info_.refresh(); });
-    loop_->start();
-
+Status Replica::open() {
+    Status status = store_.init();
+    if (status.fail()) {
+        faulted_ = true;
+        return status;
+    }
+    ReplicaStore::RecoverResult recovered;
+    status = store_.recover(recovered);
+    if (status.fail()) {
+        faulted_ = true;
+        return status;
+    }
+    if (recovered.snapshot) {
+        status = state_machine_.restore(*recovered.snapshot);
+        if (status.fail()) {
+            faulted_ = true;
+            return status;
+        }
+        RaftEffects unused;
+        raft_core_.install_snapshot(recovered.snapshot->header, unused);
+    }
+    raft_core_.update_raft_meta(recovered.raft_meta);
+    raft_core_.update_log_entries(recovered.wal_entries);
+    if (recovered.need_recover) raft_core_.enter_recovering();
     return Status::OK();
 }
 
-Status Replica::start() {
-    if (local_state_.load() == LocalState::FAULTED) {
-        return Status::IS_FAULTED("faulted or shut down replica requires destroy and rebuild");
+void Replica::reply_(ReplicaOutput& output, WriteCallback target, const Status& status) {
+    if (target) output.replies.emplace_back(WriteReply{std::move(target), status});
+}
+
+void Replica::reply_(ReplicaOutput& output, ReadCallback target, const Status& status, Value value) {
+    if (target) output.replies.emplace_back(ReadReply{std::move(target), status, std::move(value)});
+}
+
+ReplicaOutput Replica::finish_output_(ReplicaOutput output) const {
+    output.summary = summary();
+    return output;
+}
+
+ReplicaOutput Replica::submit_writes(std::vector<WriteRequest> requests) {
+    ReplicaOutput output;
+    if (faulted_) {
+        for (auto& request : requests)
+            reply_(output, std::move(request.callback), Status::IS_FAULTED("replica is faulted"));
+        return finish_output_(std::move(output));
     }
-    if (local_state_.load() == LocalState::RUNNING) {
+    std::vector<WriteProposal> proposals;
+    std::vector<WriteCallback> targets;
+    proposals.reserve(requests.size());
+    targets.reserve(requests.size());
+    for (auto& request : requests) {
+        const auto& proposal = request.proposal;
+        if (!is_kv_write_op(proposal.op) || proposal.request_id.empty()) {
+            reply_(output, std::move(request.callback), Status::INVALID_ARGUMENT("invalid write or missing request_id"));
+            continue;
+        }
+        if (raft_core_.is_leader()) {
+            ADVISKV_METRICS_COUNTER("storage_replica_request_record_check_request");
+            const RequestRecord* record;
+            {
+                ADVISKV_METRICS_TIMER("storage_replica_request_record_check");
+                ADVISKV_METRICS_TIMER("storage_replica_request_record_lookup");
+                record = state_machine_.find_request(proposal.request_id);
+            }
+            if (record) {
+                ADVISKV_METRICS_COUNTER("storage_replica_request_record_hit");
+                reply_(output, std::move(request.callback),
+                       record->retry_status(RequestRecord::request_payload_hash(proposal)));
+                continue;
+            }
+            ADVISKV_METRICS_COUNTER("storage_replica_request_record_miss");
+        }
+        proposals.push_back(std::move(request.proposal));
+        targets.push_back(std::move(request.callback));
+    }
+    if (proposals.empty()) return finish_output_(std::move(output));
+    IGNORE_RESULT(step_(output, [&](RaftEffects& effects) {
+        const auto results = raft_core_.propose_batch(proposals, effects);
+        if (results.size() != targets.size()) {
+            const Status error = Status::ERROR("proposal batch result size mismatch");
+            for (auto& target : targets)
+                reply_(output, std::move(target), error);
+            enter_fault_(output, error);
+            return error;
+        }
+        for (size_t i = 0; i < results.size(); ++i) {
+            if (results[i].first.fail())
+                reply_(output, std::move(targets[i]), results[i].first);
+            else
+                pending_.track_write(results[i].second, std::move(targets[i]));
+        }
+        return Status::OK();
+    }))
+    return finish_output_(std::move(output));
+}
+
+ReplicaOutputWith<ReadID> Replica::submit_read(const Key& key, ReadCallback target) {
+    ReplicaOutput output;
+    if (faulted_) {
+        reply_(output, std::move(target), Status::IS_FAULTED("replica is faulted"));
+        return {K_INVALID_READ_ID, finish_output_(std::move(output))};
+    }
+    const ReadID id = pending_.allocate_read_id();
+    pending_.track_read(id, key, std::move(target));
+    Status status = step_(output, [&](RaftEffects& effects) { return raft_core_.start_read(id, effects); });
+    if (status.fail()) {
+        reply_(output, pending_.take_read(id), faulted_ ? Status::IS_FAULTED("replica is faulted") : status);
+        return {K_INVALID_READ_ID, finish_output_(std::move(output))};
+    }
+    return {id, finish_output_(std::move(output))};
+}
+
+ReplicaOutput Replica::cancel_read(ReadID id, const Status& status) {
+    ReplicaOutput output;
+    if (id != K_INVALID_READ_ID) {
+        raft_core_.cancel_read(id);
+        reply_(output, pending_.take_read(id), status);
+    }
+    return finish_output_(std::move(output));
+}
+
+ReplicaOutputWith<Status> Replica::handle_request_vote(const RequestVoteParam& param, RequestVoteResult& result) {
+    result = {};
+    ReplicaOutput output;
+    Status status = step_(output, [&](RaftEffects& effects) {
+        raft_core_.handle_request_vote(param, result, effects);
+        return Status::OK();
+    });
+    if (status.fail()) {
+        result.vote_granted = false;
+        result.term = raft_core_.current_term();
+    }
+    return {status, finish_output_(std::move(output))};
+}
+
+ReplicaOutputWith<Status> Replica::handle_pre_vote(const PreVoteParam& param, PreVoteResult& result) {
+    result = {};
+    ReplicaOutput output;
+    Status status = step_(output, [&](RaftEffects& effects) {
+        raft_core_.handle_pre_vote(param, result, effects);
+        return Status::OK();
+    });
+    if (status.fail()) {
+        result.vote_granted = false;
+        result.term = raft_core_.current_term();
+    }
+    return {status, finish_output_(std::move(output))};
+}
+
+ReplicaOutputWith<Status> Replica::handle_append_entries(const AppendEntriesParam& param, AppendEntriesResult& result) {
+    result = {};
+    ReplicaOutput output;
+    Status status = step_(output, [&](RaftEffects& effects) {
+        raft_core_.handle_append_entries(param, result, effects);
+        return Status::OK();
+    });
+    if (status.fail()) {
+        result.success = false;
+        result.term = raft_core_.current_term();
+    }
+    return {status, finish_output_(std::move(output))};
+}
+
+ReplicaOutputWith<Status> Replica::handle_install_snapshot(const InstallSnapshotParam& param,
+                                                           InstallSnapshotResult& result) {
+    result = {};
+    ReplicaOutput output;
+    LogIndex watermark = 0;
+    Status status = step_(
+            output,
+            [&](RaftEffects& effects) { return raft_core_.prepare_install_snapshot(param, effects, watermark); },
+            [&]() -> Status {
+                if (watermark >= param.snapshot_index) {
+                    recv_session_.reset();
+                    result.snapshot_watermark = watermark;
+                    return Status::OK();
+                }
+                RETURN_IF_INVALID_STATUS(recv_session_.validate_or_begin(param))
+                Status status = store_.append_snapshot_chunk(param);
+                if (status.fail()) {
+                    enter_fault_(output, status);
+                    return status;
+                }
+                recv_session_.advance(param.data.size());
+                if (param.done) {
+                    SnapshotHeader header{param.snapshot_index, param.snapshot_term, {}};
+                    SnapshotData snapshot;
+                    status = store_.publish_received_snapshot(param, raft_core_.snapshot_suffix(header), snapshot);
+                    recv_session_.reset();
+                    if (status.fail()) {
+                        enter_fault_(output, status);
+                        return status;
+                    }
+                    status = state_machine_.restore(snapshot);
+                    if (status.fail()) {
+                        enter_fault_(output, status);
+                        return status;
+                    }
+                    RaftEffects unused;
+                    raft_core_.install_snapshot(snapshot.header, unused);
+                }
+                result.snapshot_watermark = std::max(param.snapshot_index, raft_core_.snapshot_index());
+                return Status::OK();
+            });
+    result.term = raft_core_.current_term();
+    result.status = status;
+    if (status.fail()) result.snapshot_watermark = 0;
+    return {status, finish_output_(std::move(output))};
+}
+
+ReplicaOutputWith<Status> Replica::add_member(const PeerMember& member) {
+    ReplicaOutput output;
+    Status status = step_(output, [&](RaftEffects& effects) { return raft_core_.ensure_add_learner(member, effects); });
+    return {status, finish_output_(std::move(output))};
+}
+
+ReplicaOutputWith<Status> Replica::remove_member(const ReplicaID& id) {
+    ReplicaOutput output;
+    Status status = step_(output, [&](RaftEffects& effects) { return raft_core_.ensure_remove_member(id, effects); });
+    return {status, finish_output_(std::move(output))};
+}
+
+ReplicaOutput Replica::on_tick() {
+    ReplicaOutput output;
+    IGNORE_RESULT(step_(output, [&](RaftEffects& effects) {
+        raft_core_.tick(effects);
+        return Status::OK();
+    }))
+    return finish_output_(std::move(output));
+}
+
+ReplicaOutput Replica::on_vote_response(const ReplicaID& from, const RequestVoteResult& result) {
+    ReplicaOutput output;
+    IGNORE_RESULT(step_(output, [&](RaftEffects& effects) {
+        raft_core_.handle_vote_response(from, result, effects);
+        return Status::OK();
+    }))
+    return finish_output_(std::move(output));
+}
+
+ReplicaOutput Replica::on_pre_vote_response(const ReplicaID& from, const PreVoteResult& result) {
+    ReplicaOutput output;
+    IGNORE_RESULT(step_(output, [&](RaftEffects& effects) {
+        raft_core_.handle_pre_vote_response(from, result, effects);
+        return Status::OK();
+    }))
+    return finish_output_(std::move(output));
+}
+
+ReplicaOutput Replica::on_append_response(const ReplicaID& from, const AppendEntriesParam& sent,
+                                          const AppendEntriesResult& result) {
+    ReplicaOutput output;
+    IGNORE_RESULT(step_(
+            output, [&](RaftEffects& effects) { return raft_core_.handle_append_response(from, sent, result, effects); }))
+    return finish_output_(std::move(output));
+}
+
+ReplicaOutput Replica::on_append_send_failed(const ReplicaID& from, const AppendEntriesParam& sent,
+                                             const Status& status) {
+    ReplicaOutput output;
+    IGNORE_RESULT(step_(output, [&](RaftEffects& effects) {
+        UNUSED(effects);
+        raft_core_.handle_append_send_failed(from, sent, status);
+        return Status::OK();
+    }))
+    return finish_output_(std::move(output));
+}
+
+ReplicaOutput Replica::on_snapshot_response(const ReplicaID& from, const InstallSnapshotParam& sent,
+                                            const InstallSnapshotResult& result) {
+    ReplicaOutput output;
+    IGNORE_RESULT(step_(output, [&](RaftEffects& effects) {
+        raft_core_.handle_install_snapshot_response(from, sent, result, effects);
+        return Status::OK();
+    }))
+    return finish_output_(std::move(output));
+}
+
+ReplicaOutput Replica::on_snapshot_send_failed(const ReplicaID& from, const InstallSnapshotParam& sent,
+                                               const Status& status) {
+    ReplicaOutput output;
+    IGNORE_RESULT(step_(output, [&](RaftEffects& effects) {
+        UNUSED(effects);
+        raft_core_.handle_install_snapshot_send_failed(from, sent, status);
+        return Status::OK();
+    }))
+    return finish_output_(std::move(output));
+}
+
+ReplicaOutput Replica::on_local_snapshot_done(LogIndex index, Term term, const Status& status) {
+    ReplicaOutput output;
+    local_snapshot_inflight_ = false;
+    if (faulted_) return finish_output_(std::move(output));
+    if (status.fail()) {
+        enter_fault_(output, status);
+        return finish_output_(std::move(output));
+    }
+    IGNORE_RESULT(step_(output, [&](RaftEffects&) {
+        SnapshotHeader header{index, term, {}};
+        bool published = false;
+        Status saved = store_.publish_local_snapshot(index, raft_core_.snapshot_suffix(header), published);
+        if (published) {
+            RaftEffects unused;
+            raft_core_.install_snapshot(header, unused);
+        }
+        if (saved.fail()) enter_fault_(output, saved);
+        return saved;
+    }))
+    return finish_output_(std::move(output));
+}
+
+void Replica::drain_pending_(ReplicaOutput& output, const Status& status) {
+    for (auto& target : pending_.take_all_writes())
+        reply_(output, std::move(target), status);
+    for (auto& target : pending_.take_all_reads())
+        reply_(output, std::move(target), status);
+}
+
+ReplicaOutput Replica::fail_all_pending(const Status& status) {
+    ReplicaOutput output;
+    drain_pending_(output, status);
+    return finish_output_(std::move(output));
+}
+
+Status Replica::step_(ReplicaOutput& output, const std::function<Status(RaftEffects&)>& action,
+                     const std::function<Status()>& after_persist) {
+    if (faulted_) return Status::IS_FAULTED("replica is faulted");
+    ADVISKV_METRICS_TIMER("storage_replica_raft_loop_step");
+    RaftEffects effects;
+    Status status = action(effects);
+    if (faulted_) return status;
+    Status saved = store_.save(effects);
+    if (saved.fail()) {
+        enter_fault_(output, saved);
+        return saved;
+    }
+    for (auto& target : pending_.take_unconfirmed_reads(effects.aborted_reads))
+        reply_(output, std::move(target), Status::NOT_LEADER("leader or term changed during read"));
+    pending_.confirm_reads(effects.confirmed_reads);
+    if (status.ok() && after_persist) status = after_persist();
+    if (faulted_) return status;
+    if (status.ok()) prepare_messages_(output, std::move(effects.messages));
+    RETURN_IF_INVALID_STATUS(apply_committed_entries_(output))
+    if (!raft_core_.is_leader()) drain_pending_(output, Status::NOT_LEADER("leader changed before request completed"));
+    RETURN_IF_INVALID_STATUS(execute_ready_reads_and_build_replies_(output))
+    maybe_prepare_local_snapshot_(output);
+    return faulted_ ? Status::IS_FAULTED("replica is faulted") : status;
+}
+
+void Replica::prepare_messages_(ReplicaOutput& output, std::vector<RaftMessage> messages) {
+    for (auto& message : messages) {
+        OutboundRaftMessage outbound;
+        if (message.type == RaftMessageType::INSTALL_SNAPSHOT) {
+            Status status = store_.open_snapshot_reader(message.snapshot_param.snapshot_index,
+                                                        message.snapshot_param.snapshot_term, outbound.snapshot);
+            if (status.fail()) {
+                raft_core_.handle_install_snapshot_send_failed(message.target.replica_id, message.snapshot_param,
+                                                               status);
+                continue;
+            }
+        }
+        outbound.message = std::move(message);
+        output.messages.push_back(std::move(outbound));
+    }
+}
+
+Status Replica::apply_committed_entries_(ReplicaOutput& output) {
+    if (raft_core_.last_applied() >= raft_core_.commit_index()) {
         return Status::OK();
     }
-    if (local_state_.load() == LocalState::AWAITING_RECOVER) {
-        LOG_WARN("[Replica] start rejected: persisted state exists, recover is required first. replica_id:{}",
-                 replica_id_.to_string());
-        return Status::NOT_INIT("replica has persisted state, recover must run before start");
+
+    ADVISKV_METRICS_TIMER("storage_replica_apply_committed_entries");
+    ADVISKV_METRICS_COUNTER("storage_replica_apply_committed_entries_request");
+
+    while (raft_core_.last_applied() < raft_core_.commit_index()) {
+        const LogEntry* entry = raft_core_.next_committed_entry();
+        if (entry == nullptr) {
+            Status err = Status::ERROR("missing committed log entry");
+            enter_fault_(output, err);
+            return err;
+        }
+        ADVISKV_METRICS_COUNTER("storage_replica_apply_entry");
+        Status status = apply_one_entry_(output, *entry);
+        if (status.fail()) {
+            enter_fault_(output, status);
+            return status;
+        }
     }
-    message_dispatcher_->start();
-    local_state_.store(LocalState::RUNNING);
+
     return Status::OK();
 }
 
-Status Replica::put(const PutParam& param) {
-    RETURN_IF_INVALID_PARAM(param)
-    RETURN_IF_OPER_GUARD_ACQUIRE_FAILED(oper_gate_)
-    RETURN_IF_INVALID_STATUS(ensure_serving());
-
-    ProposeCall call;
-    call.param = ProposeParam::write(WriteOpType::PUT, param.key, param.value, param.request_id);
-    CompletionResult<void> r = loop_->submit_and_wait(
-            std::move(call), WaitPolicy::proposal(Milliseconds{K_REPLICA_PROPOSAL_COMMIT_TIMEOUT_MS}));
-    return r.status;
-}
-
-Status Replica::handle_install_snapshot(const InstallSnapshotParam& param) {
-    RETURN_IF_OPER_GUARD_ACQUIRE_FAILED(oper_gate_)
-    RETURN_IF_INVALID_STATUS(ensure_running())
-
-    InstallSnapshotCall call;
-    call.param = param;
-    CompletionResult<void> r = loop_->submit_and_wait(std::move(call));
-    return r.status;
-}
-
-Status Replica::get(const GetParam& param, Value& value) {
-    RETURN_IF_INVALID_PARAM(param)
-    RETURN_IF_OPER_GUARD_ACQUIRE_FAILED(oper_gate_)
-    RETURN_IF_INVALID_STATUS(ensure_serving())
-
-    SubmitReadCall call;
-    call.key = param.key;
-    CompletionResult<Value> r =
-            loop_->submit_and_wait(std::move(call), WaitPolicy::read(Milliseconds{K_REPLICA_READ_TIMEOUT_MS}));
-    if (r.status.fail()) {
-        return r.status;
+Status Replica::apply_one_entry_(ReplicaOutput& output, const LogEntry& entry) {
+    Status op_status = Status::OK();
+    if (is_config_change_op(entry.op_type)) {
+        RETURN_IF_INVALID_STATUS(raft_core_.apply_config_entry(entry))
+    } else {
+        ApplyResult result = state_machine_.apply(entry);
+        RETURN_IF_INVALID_STATUS(result.status)
+        op_status = result.op_status;
     }
-    value = std::move(r.value.value());
-    return r.status;
-}
-
-Status Replica::del(const DelParam& param) {
-    RETURN_IF_INVALID_PARAM(param)
-    RETURN_IF_OPER_GUARD_ACQUIRE_FAILED(oper_gate_)
-    RETURN_IF_INVALID_STATUS(ensure_serving());
-
-    ProposeCall call;
-    call.param = ProposeParam::write(WriteOpType::DEL, param.key, "", param.request_id);
-    CompletionResult<void> r = loop_->submit_and_wait(
-            std::move(call), WaitPolicy::proposal(Milliseconds{K_REPLICA_PROPOSAL_COMMIT_TIMEOUT_MS}));
-    return r.status;
-}
-
-Status Replica::handle_request_vote(const RequestVoteParam& param, RequestVoteResult& result) {
-    RETURN_IF_OPER_GUARD_ACQUIRE_FAILED(oper_gate_)
-    RETURN_IF_INVALID_STATUS(ensure_running())
-
-    RequestVoteCall call;
-    call.param = param;
-    CompletionResult<RequestVoteResult> r = loop_->submit_and_wait(std::move(call));
-    RETURN_IF_INVALID_STATUS(r.status)
-    result = std::move(r.value.value());
+    raft_core_.advance_last_applied(entry.index);
+    reply_(output, pending_.take_write(entry.index), op_status);
     return Status::OK();
 }
 
-Status Replica::handle_pre_vote(const PreVoteParam& param, PreVoteResult& result) {
-    RETURN_IF_OPER_GUARD_ACQUIRE_FAILED(oper_gate_)
-    RETURN_IF_INVALID_STATUS(ensure_running())
-
-    PreVoteCall call;
-    call.param = param;
-    CompletionResult<PreVoteResult> r = loop_->submit_and_wait(std::move(call));
-    RETURN_IF_INVALID_STATUS(r.status)
-    result = std::move(r.value.value());
-    return Status::OK();
-}
-
-Status Replica::handle_append_entries(const AppendEntriesParam& param, AppendEntriesResult& result) {
-    RETURN_IF_OPER_GUARD_ACQUIRE_FAILED(oper_gate_)
-    RETURN_IF_INVALID_STATUS(ensure_running())
-
-    ADVISKV_METRICS_TIMER("storage_replica_handle_append_entries_raft_step");
-    AppendEntriesCall call;
-    call.param = param;
-    CompletionResult<AppendEntriesResult> r = loop_->submit_and_wait(std::move(call));
-    RETURN_IF_INVALID_STATUS(r.status)
-    result = std::move(r.value.value());
-    return Status::OK();
-}
-
-Status Replica::add_member(const PeerMember& member) {
-    RETURN_IF_OPER_GUARD_ACQUIRE_FAILED(oper_gate_)
-    RETURN_IF_INVALID_STATUS(ensure_serving());
-    LOG_INFO("[Replica] add_member, replica_id:{}, add target:{}", replica_id_.to_string(), member.to_string());
-    AddMemberCall call;
-    call.member = member;
-    CompletionResult<void> r = loop_->submit_and_wait(std::move(call));
-    return r.status;
-}
-
-Status Replica::remove_member(const ReplicaID& replica_id) {
-    RETURN_IF_OPER_GUARD_ACQUIRE_FAILED(oper_gate_)
-    RETURN_IF_INVALID_STATUS(ensure_serving());
-    LOG_INFO("[Replica] remove_member, replica_id:{}, remove target:{}", replica_id_.to_string(),
-             replica_id.to_string());
-    RemoveMemberCall call;
-    call.replica_id = replica_id;
-    CompletionResult<void> r = loop_->submit_and_wait(std::move(call));
-    return r.status;
-}
-
-void Replica::on_tick() {
-    RETURN_IF_OPER_GUARD_ACQUIRE_FAILED_VOID(oper_gate_)
-    if (ensure_running().fail()) return;
-
-    loop_->submit_async(TickEvent{});
-}
-
-Status Replica::recover() {
-    RETURN_IF_OPER_GUARD_ACQUIRE_FAILED(oper_gate_)
-    const LocalState state = local_state_.load();
-    if (state == LocalState::FAULTED) {
-        return Status::IS_FAULTED("faulted or shut down replica requires destroy and rebuild");
-    }
-    if (state == LocalState::RUNNING) {
-        LOG_WARN(
-                "[Replica] recover on started replica is forbidden, "
-                "replica_id:{} (reload = destroy and rebuild)",
-                replica_id_.to_string());
-        return Status::INVALID_ARGUMENT("replica is already started; reload requires destroy and rebuild");
+Status Replica::execute_ready_reads_and_build_replies_(ReplicaOutput& output) {
+    if (pending_.pending_read_count() == 0) {
+        return Status::OK();
     }
 
-    RecoverCall call;
-    CompletionResult<void> r = loop_->submit_and_wait(std::move(call));
-    if (r.status.fail()) {
-        report_fault(r.status);
-        return r.status;
-    }
-
-    LocalState expected = state;
-    if (!local_state_.compare_exchange_strong(expected, LocalState::RECOVERING)) {
-        return expected == LocalState::FAULTED ? Status::IS_FAULTED("replica stopped during recovery")
-                                               : Status::ERROR("replica state changed during recovery");
+    std::vector<PendingRequests::ReadyRead> ready = pending_.take_ready_reads(raft_core_.last_applied());
+    for (size_t i = 0; i < ready.size(); ++i) {
+        auto& item = ready[i];
+        Value value;
+        Status status = state_machine_.get(item.key, value);
+        reply_(output, std::move(item.callback), status, std::move(value));
+        if (status.fail() && status.code() != StatusCode::KEY_NOT_FOUND) {
+            for (++i; i < ready.size(); ++i)
+                reply_(output, std::move(ready[i].callback), Status::IS_FAULTED("replica is faulted"));
+            enter_fault_(output, status);
+            return status;
+        }
+        ADVISKV_METRICS_COUNTER("storage_replica_read_completed");
     }
     return Status::OK();
 }
 
-Status Replica::get_replica_state_for_test(ReplicaStateForTest& result) const {
-    RETURN_IF_OPER_GUARD_ACQUIRE_FAILED(oper_gate_)
-    RETURN_IF_INVALID_STATUS(ensure_running())
-
-    const auto info = runtime_info_.load();
-    result.current_term = info->current_term;
-    result.commit_index = info->commit_index;
-    result.last_applied = info->last_applied;
-    result.snapshot_index = info->snapshot_index;
-    result.snapshot_term = info->snapshot_term;
-    return Status::OK();
-}
-
-void Replica::report_fault(Status status) {
-    if (local_state_.exchange(LocalState::FAULTED) == LocalState::FAULTED) {
+void Replica::maybe_prepare_local_snapshot_(ReplicaOutput& output) {
+    if (faulted_ || local_snapshot_inflight_ || snapshot_log_limit_ <= 0) return;
+    if (raft_core_.last_applied() - raft_core_.snapshot_index() < snapshot_log_limit_) return;
+    auto snapshot = std::make_shared<SnapshotData>();
+    Status status = state_machine_.capture_snapshot(*snapshot);
+    if (status.fail()) {
+        enter_fault_(output, status);
         return;
     }
+    snapshot->header = SnapshotHeader{raft_core_.last_applied(), raft_core_.applied_term(), raft_core_.raft_members()};
+    local_snapshot_inflight_ = true;
+    output.snapshot = SnapshotWriteTask{snapshot->header.apply_index, snapshot->header.apply_term,
+                                        [this, snapshot]() { return store_.write_snapshot_candidate(*snapshot); }};
+}
+
+void Replica::enter_fault_(ReplicaOutput& output, const Status& status) {
+    if (faulted_) return;
+    faulted_ = true;
     LOG_WARN("[Replica] enter faulted, replica_id:{}, status:{}", replica_id_.to_string(), status.to_string());
-    if (loop_ == nullptr) {
-        return;
-    }
-    if (loop_->on_loop_thread()) {
-        loop_->enter_fault();
-        return;
-    }
-    loop_->submit_async(FaultEvent{std::move(status)});
+    drain_pending_(output, Status::IS_FAULTED("replica is faulted"));
+    output.messages.clear();
+    output.snapshot.reset();
 }
 
-void Replica::shutdown() {
-    local_state_.store(LocalState::FAULTED);
-    oper_gate_.close();
-    if (loop_) {
-        loop_->close();
-    }
-    oper_gate_.wait();
-    if (loop_) {
-        loop_->stop();
-    }
-    if (message_dispatcher_) {
-        message_dispatcher_->stop();
-    }
-}
-
-ReplicaStatus Replica::get_status() const {
-    switch (local_state_.load()) {
-        case LocalState::CREATED:
-        case LocalState::AWAITING_RECOVER:
-        case LocalState::RECOVERING:
-            return ReplicaStatus::INITIALIZING;
-        case LocalState::FAULTED:
-            return ReplicaStatus::FAULTED;
-        case LocalState::RUNNING:
-            return is_recovering() ? ReplicaStatus::RECOVERING : ReplicaStatus::READY;
-    }
-    return ReplicaStatus::INITIALIZING;
+ReplicaSummary Replica::summary() const {
+    ReplicaSummary current;
+    current.role = raft_core_.role();
+    current.current_term = raft_core_.current_term();
+    current.snapshot_index = raft_core_.snapshot_index();
+    current.snapshot_term = raft_core_.snapshot_term();
+    current.commit_index = raft_core_.commit_index();
+    current.last_applied = raft_core_.last_applied();
+    current.is_recovering = raft_core_.is_recovering();
+    current.faulted = faulted_;
+    current.members = raft_core_.raft_members();
+    return current;
 }
 
 }  // namespace adviskv::storage

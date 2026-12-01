@@ -9,17 +9,20 @@
 
 #include <fmt/format.h>
 
+#include "common/constants.h"
 #include "common/define.h"
 
 #include "common/model/model.h"
 #include "common/optional.h"
 #include "common/status.h"
 #include "common/stable_hash.h"
+#include "common/types.h"
 #include "storage/model/param.h"
 
 namespace adviskv::storage {
 
 using ReplicaStatus = ::adviskv::StorageReplicaStatus;
+using ReadID = uint64;
 
 enum class RaftMessageType : int32_t {
     REQUEST_VOTE = 0,
@@ -114,7 +117,7 @@ struct AppendEntriesParam {
     LogIndex prev_log_index;
     Term prev_log_term;
     LogIndex leader_commit;
-    uint64_t read_id{0};
+    ReadID read_id{K_INVALID_READ_ID};
 };
 
 struct AppendEntriesResult {
@@ -179,7 +182,7 @@ struct RaftMessage {
 using RaftMessageOr = Optional<RaftMessage>;
 
 struct ConfirmedRead {
-    uint64_t read_id{0};
+    ReadID read_id{K_INVALID_READ_ID};
     LogIndex read_index{0};
 };
 
@@ -198,7 +201,7 @@ struct RaftEffects {
     Optional<std::vector<LogEntry>> entries_to_rewrite;
     std::vector<RaftMessage> messages;
     std::vector<ConfirmedRead> confirmed_reads;
-    std::vector<uint64_t> aborted_reads;
+    std::vector<ReadID> aborted_reads;
 
     std::string to_string() const {
         std::string result = fmt::format(

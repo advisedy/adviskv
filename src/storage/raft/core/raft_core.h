@@ -86,8 +86,8 @@ public:
     Status ensure_add_learner(const PeerMember& member, RaftEffects& effects);
     Status ensure_remove_member(const ReplicaID& replica_id, RaftEffects& effects);
 
-    Status start_read(uint64_t read_id, RaftEffects& effects);
-    void cancel_read(uint64_t read_id);
+    Status start_read(ReadID read_id, RaftEffects& effects);
+    void cancel_read(ReadID read_id);
 
     ///////////////////////////////////////
     // 测试用的入口

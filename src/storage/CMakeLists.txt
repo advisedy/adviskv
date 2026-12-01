@@ -4,7 +4,6 @@ set(STORAGE_LIB_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/raft_transport.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/runtime/storage_env.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/replica/pending_requests.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/replica/raw_replica.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/replica/replica.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/replica/replica_manager.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/raft/raft_apply.cpp
@@ -23,7 +22,7 @@ set(STORAGE_LIB_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/raft/state_machine/request_history.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/raft/state_machine/kv_state_machine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/engine/map_engine.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/persist/persist_engine.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/persist/replica_store.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/persist/wal_store.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/persist/raft_meta_store.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/persist/snapshot_store.cpp

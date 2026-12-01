@@ -19,9 +19,8 @@
 #include "common/metrics/metrics.h"
 #include "common/status.h"
 #include "common/model/model.h"
-#include "e2e_context.h"
-#include "e2e_options.h"
-#include "e2e_table_util.h"
+#include "meta/model/model.h"
+#include "sdk/meta_admin_client.h"
 #include "sdk/client.h"
 
 namespace adviskv::bench {
@@ -202,24 +201,6 @@ void record_stage_result(const std::string& stage, bool success) {
     }
 }
 
-e2e::Options to_e2e_options(const BenchOptions& options) {
-    e2e::Options e2e_options;
-    e2e_options.meta_host = options.meta_host;
-    e2e_options.meta_port = options.meta_port;
-    e2e_options.db = options.db;
-    e2e_options.table = options.table;
-    e2e_options.zone = options.zone;
-    e2e_options.resource_pool = options.resource_pool;
-    e2e_options.shard_count = options.shard_count;
-    e2e_options.replica_count = options.replica_count;
-    e2e_options.key_count = static_cast<int32_t>(options.key_count);
-    e2e_options.timeout_ms = options.timeout_ms;
-    e2e_options.sdk_rpc_timeout_ms = options.sdk_rpc_timeout_ms;
-    e2e_options.sdk_log_level = sdk::LogLevel::WARN;
-    e2e_options.enable_sdk_log_callback = false;
-    return e2e_options;
-}
-
 std::string make_key(int64_t index) {
     return fmt::format("bench-key-{:012d}", index);
 }
@@ -252,13 +233,44 @@ sdk::KVClient make_client(const BenchOptions& options) {
     return sdk::KVClient(conf);
 }
 
+bool wait_bench_table_ready(const BenchOptions& options, const sdk::MetaAdminClient& admin) {
+    const auto deadline = Clock::now() + std::chrono::milliseconds(options.timeout_ms);
+    while (Clock::now() < deadline) {
+        sdk::TableInfo info;
+        const Status status = admin.get_table(options.db, options.table, &info);
+        if (status.ok() && info.phase == meta::TablePhase::READY) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    return false;
+}
+
 bool prepare_bench_table(const BenchOptions& options) {
     ADVISKV_METRICS_TIMER("bench_stage_prepare_table");
     ADVISKV_METRICS_COUNTER("bench_stage_prepare_table_start");
 
-    e2e::Options e2e_options = to_e2e_options(options);
-    e2e::E2EContext context(e2e_options);
-    const bool ok = e2e::prepare_table(&context);
+    const sdk::MetaAdminClient admin(
+            sdk::MetaTarget{Endpoint{options.meta_host, options.meta_port}, options.timeout_ms});
+    DatabaseID db_id = -1;
+    Status status = admin.create_db(options.db, options.zone, &db_id);
+    if (status.fail() && status.code() != StatusCode::ALREADY_EXIST) {
+        fmt::print(stderr, "prepare db failed: {}\n", status.to_string());
+        record_stage_result("prepare_table", false);
+        return false;
+    }
+    TableID table_id = -1;
+    status = admin.create_table(options.db, options.table, options.shard_count, options.replica_count, &table_id,
+                                options.resource_pool);
+    if (status.fail() && status.code() != StatusCode::ALREADY_EXIST) {
+        fmt::print(stderr, "prepare table failed: {}\n", status.to_string());
+        record_stage_result("prepare_table", false);
+        return false;
+    }
+    const bool ok = wait_bench_table_ready(options, admin);
+    if (!ok) {
+        fmt::print(stderr, "table did not become READY within {} ms\n", options.timeout_ms);
+    }
     record_stage_result("prepare_table", ok);
     return ok;
 }

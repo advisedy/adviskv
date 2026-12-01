@@ -7,7 +7,7 @@
 
 namespace adviskv::storage {
 
-bool RaftReadOnly::start_read(uint64_t read_id, LogIndex read_index, Term read_term, std::vector<ReplicaID> voter_ids,
+bool RaftReadOnly::start_read(ReadID read_id, LogIndex read_index, Term read_term, std::vector<ReplicaID> voter_ids,
                               const ReplicaID& self_id, std::vector<ConfirmedRead>& confirmed_out) {
     PendingRead pending;
     pending.read_index = read_index;
@@ -28,7 +28,7 @@ bool RaftReadOnly::start_read(uint64_t read_id, LogIndex read_index, Term read_t
     return false;
 }
 
-void RaftReadOnly::on_ack(uint64_t read_id, const ReplicaID& from, Term response_term,
+void RaftReadOnly::on_ack(ReadID read_id, const ReplicaID& from, Term response_term,
                           std::vector<ConfirmedRead>& confirmed_out) {
     auto it = pending_.find(read_id);
     if (it == pending_.end()) {
@@ -54,7 +54,7 @@ void RaftReadOnly::on_ack(uint64_t read_id, const ReplicaID& from, Term response
     }
 }
 
-void RaftReadOnly::abort_all(std::vector<uint64_t>& aborted_out) {
+void RaftReadOnly::abort_all(std::vector<ReadID>& aborted_out) {
     aborted_out.reserve(aborted_out.size() + pending_.size());
     for (const auto& [read_id, _] : pending_) {
         aborted_out.push_back(read_id);
@@ -64,7 +64,7 @@ void RaftReadOnly::abort_all(std::vector<uint64_t>& aborted_out) {
 
 void RaftReadOnly::clear() { pending_.clear(); }
 
-void RaftReadOnly::cancel(uint64_t read_id) { pending_.erase(read_id); }
+void RaftReadOnly::cancel(ReadID read_id) { pending_.erase(read_id); }
 
 size_t RaftReadOnly::pending_count() const { return pending_.size(); }
 

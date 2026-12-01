@@ -167,7 +167,7 @@ private:
 
 NodeAgentReplicaOps make_noop_replica_ops() {
     NodeAgentReplicaOps ops;
-    ops.list_replicas = [] { return std::vector<ReplicaPtr>{}; };
+    ops.list_replica_views = [] { return std::vector<ReplicaView>{}; };
     ops.create_replica = [](const ReplicaInitParam&) { return Status::OK(); };
     ops.delete_replica = [](const ReplicaID&) { return Status::OK(); };
     ops.add_member = [](const ReplicaID&, const PeerMember&) { return Status::OK(); };
@@ -247,7 +247,7 @@ protected:
 
     NodeAgentReplicaOps replica_manager_ops_(ReplicaManager* replica_manager) const {
         NodeAgentReplicaOps ops;
-        ops.list_replicas = [replica_manager] { return replica_manager->get_replicas(); };
+        ops.list_replica_views = [replica_manager] { return replica_manager->list_replica_views(); };
         ops.create_replica = [replica_manager](const ReplicaInitParam& param) {
             return replica_manager->add_replica(param);
         };
@@ -276,7 +276,7 @@ protected:
     }
 
     pb::ExpectedReplica make_expected_replica_(ExpectedReplicaType type, const ReplicaID& replica_id,
-                                                    int32_t port = 50050) const {
+                                              int32_t port = 50050) const {
         Endpoint endpoint{"127.0.0.1", port};
         pb::ExpectedReplica expected;
         expected.set_type(static_cast<int32_t>(type));
@@ -345,7 +345,7 @@ TEST_F(NodeAgentTest, HeartbeatAppliesExpectedReplicaCreateAndDelete) {
     std::vector<ReplicaID> deleted;
 
     NodeAgentReplicaOps ops;
-    ops.list_replicas = [] { return std::vector<ReplicaPtr>{}; };
+    ops.list_replica_views = [] { return std::vector<ReplicaView>{}; };
     ops.create_replica = [&](const ReplicaInitParam& param) {
         std::lock_guard lock(mutex);
         created.push_back(param);
@@ -388,7 +388,7 @@ TEST_F(NodeAgentTest, HeartbeatFailureDoesNotReRegisterImmediately) {
     fake_meta_.service().set_next_heartbeat_status(Status::INVALID_ARGUMENT("node not found"));
 
     NodeAgentReplicaOps ops;
-    ops.list_replicas = [] { return std::vector<ReplicaPtr>{}; };
+    ops.list_replica_views = [] { return std::vector<ReplicaView>{}; };
     ops.create_replica = [](const ReplicaInitParam&) { return Status::OK(); };
     ops.delete_replica = [](const ReplicaID&) { return Status::OK(); };
     ops.add_member = [](const ReplicaID&, const PeerMember&) { return Status::OK(); };

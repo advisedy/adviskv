@@ -17,7 +17,7 @@
 #include "common/status.h"
 #include "common/model/model.h"
 #include "storage/model/param.h"
-#include "storage/persist/persist_engine.h"
+#include "test/storage/persist/replica_store_test_util.h"
 #include "test/storage/raft/core/raft_core_test_access.h"
 #include "test_env.h"
 
@@ -62,7 +62,7 @@ class RaftCluster {
             fs::create_directories(dir);
             temp_dirs_.push_back(dir);
 
-            auto persist = std::make_unique<PersistEngine>(
+            auto persist = std::make_unique<TestReplicaStore>(
                 dir.string(), all_members_[i].replica_id);
             Status s = persist->init();
             ASSERT_TRUE(s.ok()) << s.to_string();
@@ -209,7 +209,7 @@ class RaftCluster {
         temp_dirs_.push_back(dir);
 
         auto persist =
-            std::make_unique<PersistEngine>(dir.string(), member.replica_id);
+            std::make_unique<TestReplicaStore>(dir.string(), member.replica_id);
         Status s = persist->init();
         ASSERT_TRUE(s.ok()) << s.to_string();
 
@@ -251,16 +251,13 @@ class RaftCluster {
     }
 
     void apply_committed_entries(int node_idx) {
-        std::vector<LogEntry> entries =
-            cores_[node_idx]->extract_committed_entries();
-        for (const LogEntry& entry : entries) {
+        while (const LogEntry* entry = cores_[node_idx]->next_committed_entry()) {
             Status status = Status::OK();
-            if (is_config_change_op(entry.op_type)) {
-                status = cores_[node_idx]->apply_config_entry(entry);
-            } else {
-                cores_[node_idx]->advance_last_applied(entry.index);
+            if (is_config_change_op(entry->op_type)) {
+                status = cores_[node_idx]->apply_config_entry(*entry);
             }
             ASSERT_TRUE(status.ok()) << status.to_string();
+            cores_[node_idx]->advance_last_applied(entry->index);
         }
     }
 
@@ -275,7 +272,7 @@ class RaftCluster {
                                         Key key, Value value) {
         RaftEffects effects;
         auto result = cores_[node_idx]->propose(
-            ProposeParam::write(op_type, std::move(key), std::move(value)),
+            WriteProposal{op_type, std::move(key), std::move(value)},
             effects);
         if (result.first.fail()) return result;
 
@@ -476,7 +473,7 @@ class RaftCluster {
         }
     }
 
-    std::vector<std::unique_ptr<PersistEngine>> persists_;
+    std::vector<std::unique_ptr<TestReplicaStore>> persists_;
     std::vector<std::unique_ptr<RaftCore>> cores_;
     std::vector<PeerMember> all_members_;
     std::vector<bool> active_;  // TODO vector<bool>好像有问题来着
@@ -1541,11 +1538,7 @@ TEST_F(RaftClusterTest, ReadIndexRequiresCommittedCurrentTermEntry) {
     ASSERT_EQ(cluster_.leader_idx(), 2);
 
     RaftEffects read_effects;
-    LogIndex read_index = 0;
-    Term read_term = 0;
-    std::vector<ReplicaID> voters;
-    Status status = cluster_.core_ptr(2)->build_read_quorum_check(
-        read_effects, read_index, read_term, voters, /*read_quorum_seq=*/1);
+    Status status = cluster_.core_ptr(2)->start_read(1, read_effects);
 
     EXPECT_EQ(status.code(), StatusCode::READ_INDEX_NOT_READY);
     EXPECT_TRUE(read_effects.messages.empty());
@@ -1553,13 +1546,14 @@ TEST_F(RaftClusterTest, ReadIndexRequiresCommittedCurrentTermEntry) {
     LogIndex current_term_idx = cluster_.core_ptr(2)->last_log_index();
     replicate_until_committed_(2, current_term_idx, {1});
 
-    status = cluster_.core_ptr(2)->build_read_quorum_check(
-        read_effects, read_index, read_term, voters, /*read_quorum_seq=*/2);
+    status = cluster_.core_ptr(2)->start_read(2, read_effects);
 
     ASSERT_TRUE(status.ok()) << status.to_string();
-    EXPECT_EQ(read_index, cluster_.core_ptr(2)->commit_index());
-    EXPECT_EQ(read_term, cluster_.core_ptr(2)->current_term());
     EXPECT_FALSE(read_effects.messages.empty());
+    EXPECT_EQ(read_effects.messages.front().append_param.leader_commit,
+              cluster_.core_ptr(2)->commit_index());
+    EXPECT_EQ(read_effects.messages.front().append_param.term,
+              cluster_.core_ptr(2)->current_term());
 }
 
 // 纯多数派检查不变量（F2/F3/F15，取代旧的"INSTALL_SNAPSHOT 计票"语义）：
@@ -1593,20 +1587,14 @@ TEST_F(RaftClusterTest, ReadQuorumReachesLaggingVoterWithoutSnapshotMsg) {
         get_inflight_snapshot_index_(0, cluster_.replica_id(2));
 
     RaftEffects read_effects;
-    LogIndex read_index = 0;
-    Term read_term = 0;
-    std::vector<ReplicaID> voters;
-    Status status = cluster_.core_ptr(0)->build_read_quorum_check(
-        read_effects, read_index, read_term, voters, /*read_quorum_seq=*/1);
+    Status status = cluster_.core_ptr(0)->start_read(1, read_effects);
     ASSERT_TRUE(status.ok()) << status.to_string();
 
     int read_quorum_message_count = 0;
-    int confirmed = 1;  // self 天然确认
-    const int limit = cluster_.core_ptr(0)->quorum_size();
+    std::vector<ConfirmedRead> confirmed;
     for (const RaftMessage& msg : read_effects.messages) {
-        ASSERT_EQ(msg.type, RaftMessageType::APPEND_ENTRIES)
-            << "pure read quorum check must never emit INSTALL_SNAPSHOT (F3)";
-        ASSERT_TRUE(msg.append_param.read_quorum_seq != 0);
+        ASSERT_EQ(msg.type, RaftMessageType::APPEND_ENTRIES);
+        ASSERT_EQ(msg.append_param.read_id, 1u);
         read_quorum_message_count++;
 
         int target = cluster_.find_node(msg.target.replica_id);
@@ -1616,14 +1604,18 @@ TEST_F(RaftClusterTest, ReadQuorumReachesLaggingVoterWithoutSnapshotMsg) {
         cluster_.core_ptr(target)->handle_append_entries(msg.append_param, res, effects);
         Status drive_status = cluster_.drive_raft_effects(target, effects);
         ASSERT_TRUE(drive_status.ok()) << drive_status.to_string();
-        // 落后的 voter 会拒绝 prev 对账，但 term 匹配的响应仍是任期确认
-        //（F15：计票看 term，不看 success）。
-        if (res.term == read_term) confirmed++;
+
+        RaftEffects resp_effects;
+        ASSERT_TRUE(cluster_.core_ptr(0)
+                        ->handle_append_response(msg.target.replica_id, msg.append_param, res, resp_effects)
+                        .ok());
+        confirmed.insert(confirmed.end(), resp_effects.confirmed_reads.begin(), resp_effects.confirmed_reads.end());
     }
 
-    // 全部 2 个 follower 都收到了多数派检查消息，self + 它们凑满多数派。
     EXPECT_EQ(read_quorum_message_count, 2);
-    EXPECT_GE(confirmed, limit);
+    ASSERT_EQ(confirmed.size(), 1u);
+    EXPECT_EQ(confirmed[0].read_id, 1u);
+    EXPECT_EQ(confirmed[0].read_index, last_idx);
     // 多数派检查不污染复制进度（C.7 回归断言）。
     EXPECT_EQ(get_node_next_index_(0, cluster_.replica_id(2)), next_before);
     EXPECT_EQ(get_inflight_snapshot_index_(0, cluster_.replica_id(2)), inflight_before);
@@ -1842,18 +1834,14 @@ TEST_F(RaftClusterTest, ReadIndexCountsRejectedAppendEntriesWithMatchingTerm) {
     // 隔离 C，quorum 只能靠 B
     cluster_.isolate(2);
 
+    const Term read_term = cluster_.core_ptr(0)->current_term();
+    const LogIndex expected_read_index = cluster_.core_ptr(0)->commit_index();
     RaftEffects read_effects;
-    LogIndex read_index = 0;
-    Term read_term = 0;
-    std::vector<ReplicaID> voters;
-    Status status = cluster_.core_ptr(0)->build_read_quorum_check(
-        read_effects, read_index, read_term, voters, /*read_quorum_seq=*/1);
+    Status status = cluster_.core_ptr(0)->start_read(1, read_effects);
     ASSERT_TRUE(status.ok()) << status.to_string();
 
     const LogIndex next_before = get_node_next_index_(0, cluster_.replica_id(1));
-
-    int success_cnt = 1;
-    int limit = cluster_.core_ptr(0)->quorum_size();
+    std::vector<ConfirmedRead> confirmed;
 
     for (const RaftMessage& msg : read_effects.messages) {
         int target = cluster_.find_node(msg.target.replica_id);
@@ -1862,7 +1850,7 @@ TEST_F(RaftClusterTest, ReadIndexCountsRejectedAppendEntriesWithMatchingTerm) {
 
         ASSERT_EQ(target, 1);
         ASSERT_EQ(msg.type, RaftMessageType::APPEND_ENTRIES);
-        ASSERT_TRUE(msg.append_param.read_quorum_seq != 0);
+        ASSERT_EQ(msg.append_param.read_id, 1u);
         EXPECT_GT(msg.append_param.prev_log_index,
                   cluster_.core_ptr(target)->last_log_index());
         AppendEntriesResult res;
@@ -1872,15 +1860,19 @@ TEST_F(RaftClusterTest, ReadIndexCountsRejectedAppendEntriesWithMatchingTerm) {
         Status drive_status = cluster_.drive_raft_effects(target, effects);
         ASSERT_TRUE(drive_status.ok()) << drive_status.to_string();
 
-        // B 缺少 prev_log_index 对应日志，所以 reject。
         EXPECT_FALSE(res.success);
-        // 但 term 匹配 read_term：F15，reject 但任期匹配的响应仍是任期确认证据。
         EXPECT_EQ(res.term, read_term);
-        if (res.term == read_term) success_cnt++;
+
+        RaftEffects resp_effects;
+        ASSERT_TRUE(cluster_.core_ptr(0)
+                        ->handle_append_response(msg.target.replica_id, msg.append_param, res, resp_effects)
+                        .ok());
+        confirmed.insert(confirmed.end(), resp_effects.confirmed_reads.begin(), resp_effects.confirmed_reads.end());
     }
 
-    EXPECT_GE(success_cnt, limit);
-    // 多数派检查响应只计票，绝不推进复制进度（不经过 handle_append_response）。
+    ASSERT_EQ(confirmed.size(), 1u);
+    EXPECT_EQ(confirmed[0].read_id, 1u);
+    EXPECT_EQ(confirmed[0].read_index, expected_read_index);
     EXPECT_EQ(get_node_next_index_(0, cluster_.replica_id(1)), next_before);
 }
 
@@ -1928,8 +1920,8 @@ TEST_F(RaftClusterTest, LocalSnapshotFinishDoesNotRollbackMembership) {
     config_entry.config_member = new_member;
     LogEntry config_entry_copy = config_entry;
     cluster_.core_ptr(0)->update_log_entries({config_entry_copy});
-    cluster_.core_ptr(0)->advance_last_applied(last_idx + 1);
     ASSERT_TRUE(cluster_.core_ptr(0)->apply_config_entry(config_entry_copy).ok());
+    cluster_.core_ptr(0)->advance_last_applied(config_entry_copy.index);
     ASSERT_EQ(cluster_.core_ptr(0)->member_type(new_member.replica_id),
               RaftMemberType::LEARNER);
 
@@ -2034,70 +2026,17 @@ TEST_F(RaftClusterTest, SnapshotSendFailedClearsInflightAndRecovers) {
            "INSTALL_SNAPSHOT (orphan marker would block it forever)";
 }
 
-// ========== 方案 E 批次 D（§3-D）：apply 收敛与发布的机械层 ==========
-
-// D-1 有界提取（治 F4）：单次提取受 budget_entries 约束，不整体拷贝
-// backlog；has_more 精确指示剩余；逐轮提取最终消化全部日志；config entry
-// 不被 KV 预算阻断（跟随所在批次顺序放行）。
-// 确定性：协议层直接构造 3 节点集群与 100 条 backlog，逐轮预算提取并
-// 断言每轮条数与 has_more 语义——无并发窗口。
-TEST_F(RaftClusterTest, BoundedExtractRespectsEntryBudgetAndConfigNotBlocked) {
+TEST_F(RaftClusterTest, NextCommittedEntryYieldsCommittedEntriesInLogOrder) {
     create_and_set_0_leader_(3);
     ASSERT_TRUE(tick_until_all_committed_(1));
     ASSERT_EQ(cluster_.leader_idx(), 0);
     drop_all_messages_();
 
-    // 6 条 KV backlog（不驱动复制，commit 停在本地 propose？——单节点
-    // quorum 会立即 commit；这里用 propose_and_replicate_once 逐条提交
-    // 后统一只让 node0 保留未 apply 的 backlog）。
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 3; ++i) {
         propose_and_replicate_once_(0, {1, 2}, WriteOpType::PUT,
-                                   "budget_k" + std::to_string(i), "v");
-    }
-    const LogIndex last_idx = cluster_.core_ptr(0)->commit_index();
-    ASSERT_EQ(last_idx, 7);  // 1 noop + 6 kv
-
-    // budget=4：首轮最多 4 条（NONE/noop 与 KV 都占条数预算；config 才免费）。
-    bool has_more = false;
-    std::vector<LogEntry> first =
-        cluster_.core_ptr(0)->extract_committed_entries(4, 0, &has_more);
-    ASSERT_EQ(first.size(), 4u);
-    ASSERT_TRUE(has_more) << "6 kv backlog must have more after budget=4";
-
-    // 应用首轮（推进 last_applied），再提下一轮：剩余 3 条。
-    for (const LogEntry& e : first) {
-        cluster_.core_ptr(0)->advance_last_applied(e.index);
-    }
-    std::vector<LogEntry> second =
-        cluster_.core_ptr(0)->extract_committed_entries(4, 0, &has_more);
-    ASSERT_EQ(second.size(), 3u);
-    ASSERT_FALSE(has_more) << "backlog exhausted, has_more must be false";
-
-    // 提取序 = 日志序。
-    LogIndex expect_index = first.front().index;
-    for (const LogEntry& e : first) {
-        ASSERT_EQ(e.index, expect_index++);
-    }
-    for (const LogEntry& e : second) {
-        ASSERT_EQ(e.index, expect_index++);
+                                   "k" + std::to_string(i), "v");
     }
 
-    // config entry 不被 KV 预算阻断：ensure_add_learner（config）紧随 KV
-    // backlog，budget=0（拦一切 KV）时 config 仍按日志序放行。
-    // 先把现有 backlog 全部应用掉，得到干净起点。
-    while (true) {
-        bool more = false;
-        std::vector<LogEntry> drain =
-            cluster_.core_ptr(0)->extract_committed_entries(128, 0, &more);
-        if (drain.empty()) break;
-        for (const LogEntry& e : drain) {
-            cluster_.core_ptr(0)->advance_last_applied(e.index);
-        }
-        if (!more) break;
-    }
-
-    drop_all_messages();
-    propose_and_replicate_once(0, {1, 2}, WriteOpType::PUT, "after_cfg_k", "v");
     PeerMember cfg_member;
     cfg_member.node_id = "cfg_learner";
     cfg_member.replica_id = ReplicaID{cluster_.replica_id(0).table_id, 0, 9};
@@ -2107,37 +2046,26 @@ TEST_F(RaftClusterTest, BoundedExtractRespectsEntryBudgetAndConfigNotBlocked) {
     ASSERT_TRUE(cfg_status.ok()) << cfg_status.to_string();
     ASSERT_TRUE(cluster_.drive_raft_effects(0, std::move(cfg_effects)).ok());
     replicate_until_committed_(0, cluster_.core_ptr(0)->last_log_index(), {1, 2});
-    has_more = false;
-    std::vector<LogEntry> cfg_batch =
-        cluster_.core_ptr(0)->extract_committed_entries(0, 0, &has_more);
-    ASSERT_EQ(cfg_batch.size(), 1u) << "budget=0 blocks the KV, config flows";
-    ASSERT_EQ(cfg_batch.back().op_type, WriteOpType::ADD_LEARNER)
-        << "config entry must not be blocked by KV budget";
-}
 
-// D-1 超大单条放行：budget_bytes 拦不住"空 KV 批起步的大 entry"，进度不死
-// 锁，记指标。
-TEST_F(RaftClusterTest, BoundedExtractPassesOversizedSingleAndConfigEntries) {
-    create_and_set_0_leader(3);
-    ASSERT_TRUE(tick_until_all_committed(1));
-    drop_all_messages();
+    RaftCore* core = cluster_.core_ptr(0);
+    ASSERT_EQ(core->commit_index(), 5);
 
-    // 应用掉当选 no-op，得到干净起点（last_applied == commit）。
-    cluster_.core_ptr(0)->advance_last_applied(cluster_.core_ptr(0)->commit_index());
+    std::vector<WriteOpType> ops;
+    LogIndex expected_index = 1;
+    while (const LogEntry* entry = core->next_committed_entry()) {
+        ASSERT_EQ(entry->index, expected_index++);
+        ops.push_back(entry->op_type);
+        if (is_config_change_op(entry->op_type)) {
+            ASSERT_TRUE(core->apply_config_entry(*entry).ok());
+        }
+        core->advance_last_applied(entry->index);
+    }
 
-    // 大 value 单条（2000 字节）。
-    const std::string big_value(2000, 'x');
-    propose_and_replicate_once(0, {1, 2}, WriteOpType::PUT, "big_k", big_value);
-
-    // budget_bytes=100 拦不住"KV 批内第一条"（空 KV 批起步放行，防超大单条
-    // 饿死进度）。
-    bool has_more = false;
-    std::vector<LogEntry> first =
-        cluster_.core_ptr(0)->extract_committed_entries(10, 100, &has_more);
-    ASSERT_EQ(first.size(), 1u);
-    ASSERT_EQ(first.front().key, "big_k");
-    ASSERT_EQ(first.front().value, big_value);
-    ASSERT_FALSE(has_more);
+    EXPECT_EQ(core->last_applied(), core->commit_index());
+    EXPECT_EQ(core->next_committed_entry(), nullptr);
+    EXPECT_EQ(ops, (std::vector<WriteOpType>{WriteOpType::NONE, WriteOpType::PUT,
+                                             WriteOpType::PUT, WriteOpType::PUT,
+                                             WriteOpType::ADD_LEARNER}));
 }
 
 // ========== 方案 E 批次 C 补充（§8.2）：读索引恰在快照边界 ==========
@@ -2171,22 +2099,15 @@ TEST_F(RaftClusterTest, ReadQuorumAtSnapshotBoundaryUsesCompactionTerm) {
     ASSERT_EQ(cluster_.core_ptr(0)->last_log_index(), snap_index)
         << "WAL fully compacted: read_index == snapshot_index boundary";
 
-    // 读多数派检查在此边界上构造：prev 取压缩边界值，零 INSTALL_SNAPSHOT / inflight。
     RaftEffects read_effects;
-    LogIndex read_index = 0;
-    Term read_term = 0;
-    std::vector<ReplicaID> voters;
-    Status status = cluster_.core_ptr(0)->build_read_quorum_check(
-        read_effects, read_index, read_term, voters, /*read_quorum_seq=*/1);
+    Status status = cluster_.core_ptr(0)->start_read(1, read_effects);
     ASSERT_TRUE(status.ok()) << status.to_string();
-    ASSERT_EQ(read_index, snap_index);
-    ASSERT_EQ(voters.size(), 3u);  // self + 2 followers，learner 不存在
 
     int read_quorum_message_count = 0;
     for (const RaftMessage& msg : read_effects.messages) {
         ASSERT_EQ(msg.type, RaftMessageType::APPEND_ENTRIES)
             << "pure read quorum check must never emit INSTALL_SNAPSHOT (F3)";
-        ASSERT_TRUE(msg.append_param.read_quorum_seq != 0);
+        ASSERT_TRUE(msg.append_param.read_id != 0);
         // §8.2：压缩后 prev 可给出的值就是边界值。
         EXPECT_EQ(msg.append_param.prev_log_index, snap_index);
         EXPECT_EQ(msg.append_param.prev_log_term, snap_term);
@@ -2211,8 +2132,37 @@ TEST_F(RaftClusterTest, ReadQuorumAtSnapshotBoundaryUsesCompactionTerm) {
         cluster_.core_ptr(target)->handle_append_entries(msg.append_param, res,
                                                          follower_effects);
         ASSERT_TRUE(cluster_.drive_raft_effects(target, std::move(follower_effects)).ok());
-        EXPECT_GT(res.term, 0) << "follower must answer the boundary read quorum check with its term";
+        EXPECT_GT(res.term, 0);
+        RaftEffects resp_effects;
+        ASSERT_TRUE(cluster_.core_ptr(0)
+                        ->handle_append_response(msg.target.replica_id, msg.append_param, res, resp_effects)
+                        .ok());
     }
+}
+
+TEST_F(RaftClusterTest, ReadIndexHigherTermResponseStepsDownLeader) {
+    create_and_set_0_leader_(3);
+    ASSERT_TRUE(tick_until_all_committed_(1));
+    ASSERT_EQ(cluster_.leader_idx(), 0);
+    drop_all_messages_();
+
+    RaftEffects read_effects;
+    ASSERT_TRUE(cluster_.core_ptr(0)->start_read(7, read_effects).ok());
+    ASSERT_FALSE(read_effects.messages.empty());
+
+    const RaftMessage& first_msg = read_effects.messages.front();
+    AppendEntriesResult higher_term_res;
+    higher_term_res.term = cluster_.core_ptr(0)->current_term() + 5;
+    higher_term_res.success = false;
+
+    RaftEffects resp_effects;
+    Status st = cluster_.core_ptr(0)->handle_append_response(
+        first_msg.target.replica_id, first_msg.append_param, higher_term_res, resp_effects);
+    EXPECT_EQ(st.code(), StatusCode::NOT_LEADER);
+    EXPECT_EQ(cluster_.core_ptr(0)->role(), ReplicaRole::FOLLOWER);
+    EXPECT_EQ(cluster_.core_ptr(0)->current_term(), higher_term_res.term);
+    ASSERT_EQ(resp_effects.aborted_reads.size(), 1u);
+    EXPECT_EQ(resp_effects.aborted_reads[0], 7u);
 }
 
 }  // namespace adviskv::storage

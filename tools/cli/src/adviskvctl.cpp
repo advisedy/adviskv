@@ -17,7 +17,7 @@
 #include "common/model/model.h"
 #include "common/path.h"
 #include "common/stable_hash.h"
-#include "meta_client.h"
+#include "sdk/meta_admin_client.h"
 #include "sdk/client.h"
 #include "sdk/meta_route_client.h"
 namespace {
@@ -27,9 +27,9 @@ using adviskv::EngineType;
 using adviskv::ShardIndex;
 using adviskv::Status;
 using adviskv::TableID;
-using adviskv::cli::MetaClient;
-using adviskv::cli::MetaTarget;
-using adviskv::cli::TableInfo;
+using adviskv::sdk::MetaAdminClient;
+using adviskv::sdk::MetaTarget;
+using adviskv::sdk::TableInfo;
 
 struct AdvisKvCtlConfig {
     MetaTarget meta;
@@ -200,7 +200,7 @@ bool load_config(const std::string& path, AdvisKvCtlConfig* config) {
 
 class AdvisKvCtl {
 public:
-    explicit AdvisKvCtl(AdvisKvCtlConfig config) : config_(std::move(config)), meta_client_(config_.meta) {}
+    explicit AdvisKvCtl(AdvisKvCtlConfig config) : config_(std::move(config)), meta_admin_(config_.meta) {}
 
     bool execute(const std::vector<std::string>& tokens) {
         if (tokens.empty()) return true;
@@ -264,7 +264,7 @@ private:
             return;
         }
         DatabaseID db_id = -1;
-        Status status = meta_client_.create_db(tokens[1], tokens[2], &db_id);
+        Status status = meta_admin_.create_db(tokens[1], tokens[2], &db_id);
         if (status.ok()) {
             fmt::print("OK db_id={}\n", db_id);
         } else {
@@ -278,7 +278,7 @@ private:
             return;
         }
         DatabaseID db_id = -1;
-        Status status = meta_client_.drop_db(tokens[1], &db_id);
+        Status status = meta_admin_.drop_db(tokens[1], &db_id);
         if (status.ok()) {
             fmt::print("OK db_id={}\n", db_id);
         } else {
@@ -306,7 +306,7 @@ private:
         }
         TableID table_id = -1;
         Status status =
-                meta_client_.create_table(tokens[1], tokens[2], shards, replicas, &table_id, tokens[5], engine_type);
+                meta_admin_.create_table(tokens[1], tokens[2], shards, replicas, &table_id, tokens[5], engine_type);
         if (status.ok()) {
             fmt::print("OK table_id={} engine_type={}\n", table_id, static_cast<int>(engine_type));
         } else {
@@ -325,7 +325,7 @@ private:
             return;
         }
         TableID table_id = -1;
-        Status status = meta_client_.alter_table_replica_count(tokens[1], tokens[2], replicas, &table_id);
+        Status status = meta_admin_.alter_table_replica_count(tokens[1], tokens[2], replicas, &table_id);
         if (status.ok()) {
             fmt::print("OK table_id={} replica_count={}\n", table_id, replicas);
         } else {
@@ -334,7 +334,7 @@ private:
     }
 
     bool fetch_table_(const std::string& db, const std::string& table, TableInfo* table_info) const {
-        Status status = meta_client_.get_table(db, table, table_info);
+        Status status = meta_admin_.get_table(db, table, table_info);
         if (status.fail()) {
             print_status(status);
             return false;
@@ -519,7 +519,7 @@ private:
     }
 
     AdvisKvCtlConfig config_;
-    MetaClient meta_client_;
+    MetaAdminClient meta_admin_;
 };
 
 bool parse_global_args(int argc, char* argv[], std::string* conf_file, std::vector<std::string>* command_tokens) {

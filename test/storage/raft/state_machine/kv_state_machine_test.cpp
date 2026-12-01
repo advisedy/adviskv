@@ -1,15 +1,15 @@
 #include "storage/raft/state_machine/kv_state_machine.h"
 
-#include <gtest/gtest.h>
-
 #include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include <gtest/gtest.h>
+
 #include "storage/model/model.h"
-#include "storage/persist/persist_engine.h"
 #include "storage/persist/snapshot_store.h"
+#include "test/storage/persist/replica_store_test_util.h"
 #include "test/storage/persist/snapshot_test_util.h"
 #include "test/test_env.h"
 
@@ -18,16 +18,14 @@ namespace {
 
 namespace fs = std::filesystem;
 
-LogEntry make_entry(Term term, LogIndex index, WriteOpType op_type,
-                    std::string key, std::string value) {
+LogEntry make_entry(Term term, LogIndex index, WriteOpType op_type, std::string key, std::string value) {
     return LogEntry{term, index, op_type, std::move(key), std::move(value)};
 }
 
 class KvStateMachineTest : public ::testing::Test {
-   protected:
+protected:
     void SetUp() override {
-        base_dir_ = adviskv::test::make_unique_test_dir("kv_state_machine",
-                                                        sequence_++);
+        base_dir_ = adviskv::test::make_unique_test_dir("kv_state_machine", sequence_++);
         ASSERT_TRUE(fs::create_directories(base_dir_)) << base_dir_.string();
     }
 
@@ -36,11 +34,9 @@ class KvStateMachineTest : public ::testing::Test {
         fs::remove_all(base_dir_, ec);
     }
 
-    PersistEngine make_engine() const {
-        return PersistEngine(base_dir_.string(), ReplicaID{1, 1, 0});
-    }
+    TestReplicaStore make_engine_() const { return TestReplicaStore(base_dir_.string(), ReplicaID{1, 1, 0}); }
 
-   private:
+private:
     static inline int sequence_{0};
     fs::path base_dir_;
 };
@@ -54,46 +50,36 @@ TEST_F(KvStateMachineTest, StableHashCanBeCleared) {
     EXPECT_EQ(hash.get_hash(), fresh_hash.get_hash());
 }
 
-// 测试PUT/DEL/NONE三种操作对状态机水位的更新是否正确
+// 测试状态机的 PUT、DEL、NONE 操作。
 TEST_F(KvStateMachineTest, ApplyPutDeleteAndNoneUpdateState) {
     KvStateMachine state_machine(EngineType::MAP);
 
-    Status status =
-        state_machine.apply(make_entry(1, 1, WriteOpType::PUT, "k1", "v1"));
+    Status status = state_machine.apply(make_entry(1, 1, WriteOpType::PUT, "k1", "v1")).status;
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
-    EXPECT_EQ(state_machine.apply_index(), 1);
-    EXPECT_EQ(state_machine.apply_term(), 1);
 
     Value value;
     status = state_machine.get("k1", value);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     EXPECT_EQ(value, "v1");
 
-    status = state_machine.apply(make_entry(2, 2, WriteOpType::DEL, "k1", ""));
+    status = state_machine.apply(make_entry(2, 2, WriteOpType::DEL, "k1", "")).status;
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
-    EXPECT_EQ(state_machine.apply_index(), 2);
-    EXPECT_EQ(state_machine.apply_term(), 2);
     status = state_machine.get("k1", value);
     EXPECT_FALSE(status.ok());
 
-    status = state_machine.apply(make_entry(3, 3, WriteOpType::NONE, "", ""));
+    status = state_machine.apply(make_entry(3, 3, WriteOpType::NONE, "", "")).status;
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
-    EXPECT_EQ(state_machine.apply_index(), 3);
-    EXPECT_EQ(state_machine.apply_term(), 3);
-
 }
 
 // 状态机做快照后，新创建的状态机通过restore应能恢复快照中的数据
 TEST_F(KvStateMachineTest, SnapshotAndRestoreRoundTrip) {
     KvStateMachine source(EngineType::MAP);
-    ASSERT_TRUE(
-        source.apply(make_entry(4, 10, WriteOpType::PUT, "a", "1")).ok());
-    ASSERT_TRUE(
-        source.apply(make_entry(4, 11, WriteOpType::PUT, "b", "2")).ok());
+    ASSERT_TRUE(source.apply(make_entry(4, 10, WriteOpType::PUT, "a", "1")).ok());
+    ASSERT_TRUE(source.apply(make_entry(4, 11, WriteOpType::PUT, "b", "2")).ok());
 
-    PersistEngine persist = make_engine();
+    TestReplicaStore persist = make_engine_();
     ASSERT_TRUE(persist.init().ok());
-    ASSERT_TRUE(test::write_state_machine_snapshot(persist.snapshot(), source).ok());
+    ASSERT_TRUE(test::write_state_machine_snapshot(persist.snapshot(), source, SnapshotHeader{11, 4, {}}).ok());
 
     SnapshotHeaderPtr snapshot = std::make_shared<SnapshotHeader>();
     ASSERT_TRUE(persist.snapshot().load_header(snapshot).ok());
@@ -102,13 +88,11 @@ TEST_F(KvStateMachineTest, SnapshotAndRestoreRoundTrip) {
     EXPECT_EQ(snapshot->apply_term, 4);
 
     KvStateMachine restored(EngineType::MAP);
-    Status status = restored.restore(
-        snapshot, [&persist](const KvVisitor& consume) -> Status {
-            return test::for_each_snapshot_kv(persist.snapshot(), consume);
-        });
+    ReplicaStore::RecoverResult recovered;
+    ASSERT_TRUE(persist.recover(recovered).ok());
+    ASSERT_TRUE(recovered.snapshot);
+    Status status = restored.restore(*recovered.snapshot);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
-    EXPECT_EQ(restored.apply_index(), 11);
-    EXPECT_EQ(restored.apply_term(), 4);
 
     Value value;
     status = restored.get("a", value);
@@ -126,15 +110,14 @@ TEST_F(KvStateMachineTest, CapturedSnapshotIsIndependentFromLaterApply) {
 
     SnapshotData snapshot_data;
     ASSERT_TRUE(source.capture_snapshot(snapshot_data).ok());
+    snapshot_data.header = SnapshotHeader{10, 4, {}};
     ASSERT_TRUE(source.apply(make_entry(4, 11, WriteOpType::PUT, "after", "v2")).ok());
 
     bool unused_published = false;
 
-    PersistEngine persist = make_engine();
+    TestReplicaStore persist = make_engine_();
     ASSERT_TRUE(persist.init().ok());
-    ASSERT_TRUE(
-            persist.snapshot().write_local_snapshot_candidate(snapshot_data, {}, snapshot_data.header.apply_index)
-                    .ok());
+    ASSERT_TRUE(persist.snapshot().write_local_snapshot_candidate(snapshot_data).ok());
     ASSERT_TRUE(persist.snapshot().publish_local_snapshot(snapshot_data.header.apply_index, unused_published).ok());
 
     SnapshotHeaderPtr snapshot = std::make_shared<SnapshotHeader>();
@@ -144,37 +127,22 @@ TEST_F(KvStateMachineTest, CapturedSnapshotIsIndependentFromLaterApply) {
 
     std::vector<KV> kvs;
     ASSERT_TRUE(test::for_each_snapshot_kv(persist.snapshot(), [&kvs](const Key& key, const Value& value) {
-                     kvs.emplace_back(key, value);
-                     return Status::OK();
-                 }).ok());
+                    kvs.emplace_back(key, value);
+                    return Status::OK();
+                }).ok());
     EXPECT_EQ(kvs, (std::vector<KV>{{"before", "v1"}}));
 }
 
 // restore应替换状态机中的全部数据，旧key应被清除，新key应可读
 TEST_F(KvStateMachineTest, RestoreReplacesExistingData) {
     KvStateMachine state_machine(EngineType::MAP);
-    ASSERT_TRUE(
-        state_machine.apply(make_entry(1, 1, WriteOpType::PUT, "old", "x"))
-            .ok());
+    ASSERT_TRUE(state_machine.apply(make_entry(1, 1, WriteOpType::PUT, "old", "x")).ok());
 
-    SnapshotHeaderPtr snapshot = std::make_shared<SnapshotHeader>();
-    snapshot->apply_index = 20;
-    snapshot->apply_term = 5;
-    std::vector<KV> kvs = {{"new", "y"}};
-
-    Status status = state_machine.restore(
-        snapshot, [&kvs](const KvVisitor& consume) -> Status {
-            for (const auto& [key, value] : kvs) {
-                Status status = consume(key, value);
-                if (status.fail()) {
-                    return status;
-                }
-            }
-            return Status::OK();
-        });
+    SnapshotData snapshot;
+    snapshot.header = SnapshotHeader{20, 5, {}};
+    snapshot.kvs = {{"new", "y"}};
+    Status status = state_machine.restore(snapshot);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
-    EXPECT_EQ(state_machine.apply_index(), 20);
-    EXPECT_EQ(state_machine.apply_term(), 5);
 
     Value value;
     status = state_machine.get("old", value);
@@ -185,7 +153,7 @@ TEST_F(KvStateMachineTest, RestoreReplacesExistingData) {
     EXPECT_EQ(value, "y");
 }
 
-// apply 时登记 request_id；同一 request_id 再次出现则跳过业务写，但仍推进 apply 水位。
+// apply 时登记 request_id；同一 request_id 再次出现则跳过业务写。
 TEST_F(KvStateMachineTest, RequestIdIsRecordedOnApply) {
     KvStateMachine state_machine(EngineType::MAP);
 
@@ -224,19 +192,17 @@ TEST_F(KvStateMachineTest, SnapshotRestoresRequestIdRecords) {
     entry.request_id = "snap-request";
     ASSERT_TRUE(source.apply(entry).ok());
 
-    PersistEngine persist = make_engine();
+    TestReplicaStore persist = make_engine_();
     ASSERT_TRUE(persist.init().ok());
-    ASSERT_TRUE(test::write_state_machine_snapshot(persist.snapshot(), source).ok());
+    ASSERT_TRUE(test::write_state_machine_snapshot(persist.snapshot(), source, SnapshotHeader{10, 4, {}}).ok());
 
     SnapshotHeaderPtr snapshot = std::make_shared<SnapshotHeader>();
     ASSERT_TRUE(persist.snapshot().load_header(snapshot).ok());
     KvStateMachine restored(EngineType::MAP);
-    Status restore_status = restored.restore(
-            snapshot,
-            [&persist](const KvVisitor& visitor) { return test::for_each_snapshot_kv(persist.snapshot(), visitor); },
-            [&persist](const RequestVisitor& visitor) {
-                return test::for_each_snapshot_request(persist.snapshot(), visitor);
-            });
+    ReplicaStore::RecoverResult recovered;
+    ASSERT_TRUE(persist.recover(recovered).ok());
+    ASSERT_TRUE(recovered.snapshot);
+    Status restore_status = restored.restore(*recovered.snapshot);
     ASSERT_TRUE(restore_status.ok()) << test::status_debug_string(restore_status);
 
     const auto* record = restored.find_request("snap-request");
@@ -246,6 +212,30 @@ TEST_F(KvStateMachineTest, SnapshotRestoresRequestIdRecords) {
     Value value;
     ASSERT_TRUE(restored.get("snap-key", value).ok());
     EXPECT_EQ(value, "snap-value");
+}
+
+TEST_F(KvStateMachineTest, EmptySnapshotReplacesKvAndRequestHistory) {
+    KvStateMachine machine(EngineType::MAP);
+    auto entry = make_entry(1, 1, WriteOpType::PUT, "old", "v");
+    entry.request_id = "old-request";
+    ASSERT_TRUE(machine.apply(entry).ok());
+    ASSERT_TRUE(machine.restore(SnapshotData{}).ok());
+    Value value;
+    EXPECT_EQ(machine.get("old", value).code(), StatusCode::KEY_NOT_FOUND);
+    EXPECT_EQ(machine.find_request("old-request"), nullptr);
+}
+
+TEST_F(KvStateMachineTest, InvalidSnapshotRequestRecordIsRejectedBeforeReplacingData) {
+    KvStateMachine machine(EngineType::MAP);
+    ASSERT_TRUE(machine.apply(make_entry(1, 1, WriteOpType::PUT, "old", "v")).ok());
+    SnapshotData snapshot;
+    snapshot.kvs = {{"new", "value"}};
+    snapshot.request_records.push_back(RequestRecord{});
+    EXPECT_EQ(machine.restore(snapshot).code(), StatusCode::INVALID_ARGUMENT);
+    Value value;
+    ASSERT_TRUE(machine.get("old", value).ok());
+    EXPECT_EQ(value, "v");
+    EXPECT_EQ(machine.get("new", value).code(), StatusCode::KEY_NOT_FOUND);
 }
 
 }  // namespace

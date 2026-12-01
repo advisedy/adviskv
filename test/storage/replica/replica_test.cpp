@@ -26,18 +26,156 @@
 #include "storage.grpc.pb.h"
 #include "storage/model/param.h"
 #include "common/path.h"
-#include "storage/persist/persist_engine.h"
+#include "test/storage/persist/replica_store_test_util.h"
 #include "common/proto/codec.h"
 #include "storage/raft/state_machine/kv_state_machine.h"
 #include "storage/replica/replica_manager.h"
 #include "storage/persist/snapshot_store.h"
 #include "test/storage/persist/snapshot_test_util.h"
+#include "test/storage/raft/core/raft_core_test_access.h"
 #include "test/test_env.h"
 
 namespace fs = std::filesystem;
 
 namespace adviskv::storage {
+
+class ReplicaTestPeer {
+public:
+    static void reset_election_tick(Replica& replica, int32 value) {
+        RaftCoreTestPeer::reset_election_tick(replica.raft_core_, value);
+    }
+    static LogIndex next_index(const Replica& replica, const ReplicaID& target) {
+        return replica.raft_core_.next_index_for_test(target);
+    }
+    static LogIndex snapshot_inflight_index(const Replica& replica, const ReplicaID& target) {
+        return replica.raft_core_.inflight_snapshot_index_for_test(target);
+    }
+};
+
+class ReplicaManagerTestPeer {
+public:
+    static size_t pending_reads(const ReplicaManager& manager, const ReplicaID& id) {
+        auto slot = manager.find_slot_(id);
+        size_t count = 0;
+        if (slot) slot->run_and_wait_([&](Replica& replica) {
+            count = replica.pending_read_count();
+            ReplicaOutput output;
+            output.summary = replica.summary();
+            return ReplicaOutputWith<Status>{Status::OK(), std::move(output)};
+        });
+        return count;
+    }
+    static std::function<bool()> delayed_old_response(const ReplicaManager& manager, const ReplicaID& id) {
+        auto slot = manager.find_slot_(id);
+        return [slot, id]() {
+            return slot->post_([id](Replica& replica) {
+                return replica.on_vote_response(id, RequestVoteResult{1000, true});
+            });
+        };
+    }
+
+    static LogIndex next_index(const ReplicaManager& manager, const ReplicaID& id, const ReplicaID& target) {
+        auto slot = manager.find_slot_(id);
+        LogIndex result = 0;
+        if (slot)
+            slot->run_and_wait_([&](Replica& replica) {
+                result = ReplicaTestPeer::next_index(replica, target);
+                ReplicaOutput output;
+                output.summary = replica.summary();
+                return ReplicaOutputWith<Status>{Status::OK(), std::move(output)};
+            });
+        return result;
+    }
+    static LogIndex snapshot_inflight_index(const ReplicaManager& manager, const ReplicaID& id,
+                                            const ReplicaID& target) {
+        auto slot = manager.find_slot_(id);
+        LogIndex result = 0;
+        if (slot)
+            slot->run_and_wait_([&](Replica& replica) {
+                result = ReplicaTestPeer::snapshot_inflight_index(replica, target);
+                ReplicaOutput output;
+                output.summary = replica.summary();
+                return ReplicaOutputWith<Status>{Status::OK(), std::move(output)};
+            });
+        return result;
+    }
+};
+
 namespace {
+
+struct ReplicaStateForTest {
+    Term current_term{0};
+    LogIndex commit_index{0};
+    LogIndex last_applied{0};
+    LogIndex snapshot_index{0};
+    Term snapshot_term{0};
+};
+
+class ReplicaClient {
+public:
+    ReplicaClient(ReplicaManager& manager, ReplicaID id) : manager_(&manager), id_(id) {}
+    ReplicaID get_replica_id() const { return id_; }
+    ReplicaRole get_role() const {
+        auto v = manager_->get_replica_view(id_);
+        return v ? v->role : ReplicaRole::FOLLOWER;
+    }
+    ReplicaStatus get_status() const {
+        auto v = manager_->get_replica_view(id_);
+        return v ? v->status : ReplicaStatus::FAULTED;
+    }
+    bool is_recovering() const {
+        auto v = manager_->get_replica_view(id_);
+        return v && v->is_recovering;
+    }
+    Term current_term() const {
+        auto v = manager_->get_replica_view(id_);
+        return v ? v->current_term : 0;
+    }
+    LogIndex snapshot_index() const {
+        auto v = manager_->get_replica_view(id_);
+        return v ? v->snapshot_index : 0;
+    }
+    LogIndex next_index_for_test(const ReplicaID& target) const {
+        return ReplicaManagerTestPeer::next_index(*manager_, id_, target);
+    }
+    LogIndex snapshot_inflight_index_for_test(const ReplicaID& target) const {
+        return ReplicaManagerTestPeer::snapshot_inflight_index(*manager_, id_, target);
+    }
+    Status get_replica_state_for_test(ReplicaStateForTest& state) const {
+        auto view = manager_->get_replica_view(id_);
+        if (!view) return Status::ERROR("replica is stopped");
+        state = {view->current_term, view->commit_index, view->last_applied, view->snapshot_index, view->snapshot_term};
+        return Status::OK();
+    }
+    Status put(const PutParam& param) { return manager_->put(id_, param); }
+    Status get(const GetParam& param, Value& value) { return manager_->get(id_, param, value); }
+    Status del(const DelParam& param) { return manager_->del(id_, param); }
+    Status add_member(const PeerMember& member) { return manager_->add_member(id_, member); }
+    Status handle_request_vote(const RequestVoteParam& param, RequestVoteResult& result) {
+        return manager_->handle_request_vote(id_, param, result);
+    }
+    Status handle_pre_vote(const PreVoteParam& param, PreVoteResult& result) {
+        return manager_->handle_pre_vote(id_, param, result);
+    }
+    Status handle_append_entries(const AppendEntriesParam& param, AppendEntriesResult& result) {
+        return manager_->handle_append_entries(id_, param, result);
+    }
+    Status handle_install_snapshot(const InstallSnapshotParam& param, InstallSnapshotResult& result) {
+        return manager_->handle_install_snapshot(id_, param, result);
+    }
+
+private:
+    ReplicaManager* manager_;
+    ReplicaID id_;
+};
+
+using ReplicaPtr = std::shared_ptr<ReplicaClient>;
+
+ReplicaPtr get_replica(ReplicaManager& manager, const ReplicaID& id) {
+    if (!manager.get_replica_view(id)) return nullptr;
+    return std::make_shared<ReplicaClient>(manager, id);
+}
+
 
 class FakePeerService final : public rpc::StorageService::Service {
 public:
@@ -224,7 +362,7 @@ class ReplicaTest : public ::testing::Test {
         if (!status.ok()) {
             return nullptr;
         }
-        return manager.get_replica_by_id(replica_id_);
+        return get_replica(manager, replica_id_);
     }
 
     ReplicaPtr wait_until_leader_(ReplicaManager& manager,
@@ -232,13 +370,13 @@ class ReplicaTest : public ::testing::Test {
                                      std::chrono::milliseconds(1500)) const {
         const auto deadline = std::chrono::steady_clock::now() + timeout;
         while (std::chrono::steady_clock::now() < deadline) {
-            ReplicaPtr replica = manager.get_replica_by_id(replica_id_);
+            ReplicaPtr replica = get_replica(manager, replica_id_);
             if (replica && replica->get_role() == ReplicaRole::LEADER) {
                 return replica;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
-        return manager.get_replica_by_id(replica_id_);
+        return get_replica(manager, replica_id_);
     }
 
     ReplicaPtr start_with_peer_(ReplicaManager& manager, const FakePeer& peer) const {
@@ -266,7 +404,7 @@ class ReplicaTest : public ::testing::Test {
         return LogEntry{term, index, op_type, std::move(key), std::move(value)};
     }
 
-    static Status install_snapshot_from_source(Replica& replica, PersistEngine& source_persist,
+    static Status install_snapshot_from_source_(ReplicaClient& replica, TestReplicaStore& source_persist,
                                                const SnapshotHeaderPtr& snap, size_t chunk_bytes) {
         std::unique_ptr<SnapshotFileReader> reader;
         bool exists = false;
@@ -283,9 +421,10 @@ class ReplicaTest : public ::testing::Test {
             status = reader->read_chunk(offset, chunk_bytes, data, eof);
             if (status.fail()) return status;
 
+            InstallSnapshotResult snap_res;
             status = replica.handle_install_snapshot(InstallSnapshotParam{
                 replica.get_replica_id(), replica.get_replica_id(), 8,
-                snap->apply_index, snap->apply_term, offset, data, eof});
+                snap->apply_index, snap->apply_term, offset, data, eof}, snap_res);
             if (status.fail()) return status;
             if (eof) break;
             offset += data.size();
@@ -307,7 +446,7 @@ TEST_F(ReplicaTest, HandleInstallSnapshotUpdatesReadableState) {
     auto source_dir = base_dir_ / "source";
     ASSERT_TRUE(fs::create_directories(source_dir)) << source_dir.string();
     ReplicaID source_id{201, 3, 1};
-    PersistEngine source_persist(source_dir.string(), source_id);
+    TestReplicaStore source_persist(source_dir.string(), source_id);
     ASSERT_TRUE(source_persist.init().ok());
 
     KvStateMachine source_state(EngineType::MAP);
@@ -317,7 +456,7 @@ TEST_F(ReplicaTest, HandleInstallSnapshotUpdatesReadableState) {
     ASSERT_TRUE(
         source_state.apply(LogEntry{7, 6, WriteOpType::PUT, "foo", "bar"})
             .ok());
-    ASSERT_TRUE(test::write_state_machine_snapshot(source_persist.snapshot(), source_state).ok());
+    ASSERT_TRUE(test::write_state_machine_snapshot(source_persist.snapshot(), source_state, SnapshotHeader{6, 7, {}}).ok());
 
     SnapshotHeaderPtr source_snap = std::make_shared<SnapshotHeader>();
     ASSERT_TRUE(source_persist.snapshot().load_header(source_snap).ok());
@@ -339,7 +478,7 @@ TEST_F(ReplicaTest, HandleInstallSnapshotUpdatesReadableState) {
 
 TEST_F(ReplicaTest, HandleInstallSnapshotClearsOldWalBeforeAppendingNewLog) {
     {
-        PersistEngine target_persist(base_dir_.string(), replica_id_);
+        TestReplicaStore target_persist(base_dir_.string(), replica_id_);
         Status status = target_persist.init();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
         status = target_persist.wal().append_batch({
@@ -364,17 +503,17 @@ TEST_F(ReplicaTest, HandleInstallSnapshotClearsOldWalBeforeAppendingNewLog) {
     auto source_dir = base_dir_ / "snapshot_source_clear_wal";
     ASSERT_TRUE(fs::create_directories(source_dir)) << source_dir.string();
     ReplicaID source_id{201, 3, 1};
-    PersistEngine source_persist(source_dir.string(), source_id);
+    TestReplicaStore source_persist(source_dir.string(), source_id);
     ASSERT_TRUE(source_persist.init().ok());
 
     KvStateMachine source_state(EngineType::MAP);
     for (LogIndex index = 1; index <= 6; ++index) {
         Status status = source_state.apply(make_entry_(
             2, index, WriteOpType::PUT, "snap-" + std::to_string(index),
-            "value-" + std::to_string(index)));
+            "value-" + std::to_string(index))).status;
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     }
-    ASSERT_TRUE(test::write_state_machine_snapshot(source_persist.snapshot(), source_state).ok());
+    ASSERT_TRUE(test::write_state_machine_snapshot(source_persist.snapshot(), source_state, SnapshotHeader{6, 2, {}}).ok());
 
     SnapshotHeaderPtr source_snap = std::make_shared<SnapshotHeader>();
     ASSERT_TRUE(source_persist.snapshot().load_header(source_snap).ok());
@@ -383,7 +522,7 @@ TEST_F(ReplicaTest, HandleInstallSnapshotClearsOldWalBeforeAppendingNewLog) {
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
     {
-        PersistEngine wal_reader(base_dir_.string(), replica_id_);
+        TestReplicaStore wal_reader(base_dir_.string(), replica_id_);
         status = wal_reader.init();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
         std::vector<LogEntry> entries;
@@ -398,14 +537,14 @@ TEST_F(ReplicaTest, HandleInstallSnapshotClearsOldWalBeforeAppendingNewLog) {
                            replica_id_,
                            8,
                            {make_entry_(8, 7, WriteOpType::PUT, "new", "value")},
-                           source_state.apply_index(),
-                           source_state.apply_term(),
+                           6,
+                           2,
                            7},
         result);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     ASSERT_TRUE(result.success);
 
-    PersistEngine wal_reader(base_dir_.string(), replica_id_);
+    TestReplicaStore wal_reader(base_dir_.string(), replica_id_);
     status = wal_reader.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     std::vector<LogEntry> entries;
@@ -427,7 +566,7 @@ TEST_F(ReplicaTest,
         make_entry_(1, 5, WriteOpType::PUT, "k5", "v5"),
     };
     {
-        PersistEngine target_persist(base_dir_.string(), replica_id_);
+        TestReplicaStore target_persist(base_dir_.string(), replica_id_);
         Status status = target_persist.init();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
         status = target_persist.wal().append_batch(initial_entries);
@@ -440,6 +579,7 @@ TEST_F(ReplicaTest,
     ASSERT_NE(replica, nullptr);
     manager.recover();
 
+    InstallSnapshotResult snap_res;
     Status status = replica->handle_install_snapshot(InstallSnapshotParam{
         replica_id_,
         replica_id_,
@@ -449,11 +589,11 @@ TEST_F(ReplicaTest,
         0,
         "this chunk should not be accepted",
         true,
-    });
+    }, snap_res);
 
     ASSERT_EQ(status.code(), StatusCode::OK) << test::status_debug_string(status);
 
-    PersistEngine wal_reader(base_dir_.string(), replica_id_);
+    TestReplicaStore wal_reader(base_dir_.string(), replica_id_);
     status = wal_reader.init();
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     std::vector<LogEntry> entries;
@@ -467,21 +607,22 @@ TEST_F(ReplicaTest, HandleInstallSnapshotRejectsStaleChunkAfterTmpReplaced) {
     ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
 
+    InstallSnapshotResult snap_res;
     Status status = replica->handle_install_snapshot(InstallSnapshotParam{
-        replica_id_, replica_id_, 8, 10, 8, 0, "aaaa", false});
+        replica_id_, replica_id_, 8, 10, 8, 0, "aaaa", false}, snap_res);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
     status = replica->handle_install_snapshot(InstallSnapshotParam{
-        replica_id_, replica_id_, 8, 11, 8, 0, "bbbb", false});
+        replica_id_, replica_id_, 8, 11, 8, 0, "bbbb", false}, snap_res);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
     status = replica->handle_install_snapshot(InstallSnapshotParam{
-        replica_id_, replica_id_, 8, 10, 8, 4, "cccc", false});
+        replica_id_, replica_id_, 8, 10, 8, 4, "cccc", false}, snap_res);
     ASSERT_EQ(status.code(), StatusCode::ERROR)
         << test::status_debug_string(status);
 
     status = replica->handle_install_snapshot(InstallSnapshotParam{
-        replica_id_, replica_id_, 8, 11, 8, 4, "dddd", false});
+        replica_id_, replica_id_, 8, 11, 8, 4, "dddd", false}, snap_res);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 }
 
@@ -530,7 +671,7 @@ TEST_F(ReplicaTest, RequestIdRetryIsIdempotentAndConflictsAreRejected) {
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     EXPECT_EQ(value, "v1");
 
-    PersistEngine wal_reader(base_dir_.string(), replica_id_);
+    TestReplicaStore wal_reader(base_dir_.string(), replica_id_);
     ASSERT_TRUE(wal_reader.init().ok());
     std::vector<LogEntry> entries;
     ASSERT_TRUE(wal_reader.wal().read_batch(entries).ok());
@@ -555,9 +696,9 @@ TEST_F(ReplicaTest, RecoverRestoresSnapshotKvAndRequestRecords) {
     {
         KvStateMachine state_machine(EngineType::MAP);
         ASSERT_TRUE(state_machine.apply(entry).ok());
-        PersistEngine writer(base_dir_.string(), replica_id_);
+        TestReplicaStore writer(base_dir_.string(), replica_id_);
         ASSERT_TRUE(writer.init().ok());
-        ASSERT_TRUE(test::write_state_machine_snapshot(writer.snapshot(), state_machine).ok());
+        ASSERT_TRUE(test::write_state_machine_snapshot(writer.snapshot(), state_machine, SnapshotHeader{1, 1, {}}).ok());
         ASSERT_TRUE(writer.close().ok());
     }
 
@@ -580,7 +721,7 @@ TEST_F(ReplicaTest, RecoverRestoresSnapshotKvAndRequestRecords) {
     status = replica->put(PutParam{"snapshot-key", "conflicting-value", request_id});
     EXPECT_EQ(status.code(), StatusCode::INVALID_ARGUMENT) << test::status_debug_string(status);
 
-    PersistEngine wal_reader(base_dir_.string(), replica_id_);
+    TestReplicaStore wal_reader(base_dir_.string(), replica_id_);
     ASSERT_TRUE(wal_reader.init().ok());
     std::vector<LogEntry> entries;
     ASSERT_TRUE(wal_reader.wal().read_batch(entries).ok());
@@ -594,7 +735,7 @@ TEST_F(ReplicaTest, RecoveredUnappliedRequestIdRetryDoesNotAppend) {
     LogEntry recovered = make_entry_(1, 1, WriteOpType::PUT, "recovered-key", "v1");
     recovered.request_id = request_id;
     {
-        PersistEngine writer(base_dir_.string(), replica_id_);
+        TestReplicaStore writer(base_dir_.string(), replica_id_);
         ASSERT_TRUE(writer.init().ok());
         ASSERT_TRUE(writer.wal().append_batch({recovered}).ok());
         ASSERT_TRUE(writer.close().ok());
@@ -621,7 +762,7 @@ TEST_F(ReplicaTest, RecoveredUnappliedRequestIdRetryDoesNotAppend) {
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     EXPECT_EQ(value, "v1");
 
-    PersistEngine wal_reader(base_dir_.string(), replica_id_);
+    TestReplicaStore wal_reader(base_dir_.string(), replica_id_);
     ASSERT_TRUE(wal_reader.init().ok());
     std::vector<LogEntry> entries;
     ASSERT_TRUE(wal_reader.wal().read_batch(entries).ok());
@@ -645,7 +786,7 @@ TEST_F(ReplicaTest, DuplicateRequestIdInLogKeepsFirstApply) {
     LogEntry second = make_entry_(1, 2, WriteOpType::PUT, "dup-key", "v2");
     second.request_id = request_id;
     {
-        PersistEngine writer(base_dir_.string(), replica_id_);
+        TestReplicaStore writer(base_dir_.string(), replica_id_);
         ASSERT_TRUE(writer.init().ok());
         ASSERT_TRUE(writer.wal().append_batch({first, second}).ok());
         ASSERT_TRUE(writer.close().ok());
@@ -688,7 +829,7 @@ TEST_F(ReplicaTest, TakesSnapshotNaturallyAfterEnoughAppliedLogs) {
 
     const auto deadline =
         std::chrono::steady_clock::now() + std::chrono::seconds(3);
-    Replica::ReplicaStateForTest state{};
+    ReplicaStateForTest state{};
     while (std::chrono::steady_clock::now() < deadline) {
         Status status = replica->get_replica_state_for_test(state);
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
@@ -740,7 +881,7 @@ TEST_F(ReplicaTest, RecoverRestoresDataFromPersistedState) {
 
 TEST_F(ReplicaTest, WalCatchupRecoveryRejectsRequestsUntilEntriesApplied) {
     {
-        PersistEngine persist(base_dir_.string(), replica_id_);
+        TestReplicaStore persist(base_dir_.string(), replica_id_);
         Status status = persist.init();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
@@ -799,7 +940,7 @@ TEST_F(ReplicaTest, WalCatchupRecoveryRejectsRequestsUntilEntriesApplied) {
 
 TEST_F(ReplicaTest, SnapshotCatchupRecoveryFinishesWhenSnapshotCoversTarget) {
     {
-        PersistEngine persist(base_dir_.string(), replica_id_);
+        TestReplicaStore persist(base_dir_.string(), replica_id_);
         Status status = persist.init();
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
@@ -830,7 +971,7 @@ TEST_F(ReplicaTest, SnapshotCatchupRecoveryFinishesWhenSnapshotCoversTarget) {
     auto source_dir = base_dir_ / "snapshot_source";
     ASSERT_TRUE(fs::create_directories(source_dir)) << source_dir.string();
     ReplicaID source_id{201, 3, 1};
-    PersistEngine source_persist(source_dir.string(), source_id);
+    TestReplicaStore source_persist(source_dir.string(), source_id);
     ASSERT_TRUE(source_persist.init().ok());
 
     KvStateMachine source_state(EngineType::MAP);
@@ -838,10 +979,10 @@ TEST_F(ReplicaTest, SnapshotCatchupRecoveryFinishesWhenSnapshotCoversTarget) {
     for (LogIndex index = 1; index <= 6; ++index) {
         status = source_state.apply(make_entry_(
             2, index, WriteOpType::PUT, "snap-" + std::to_string(index),
-            "value-" + std::to_string(index)));
+            "value-" + std::to_string(index))).status;
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     }
-    ASSERT_TRUE(test::write_state_machine_snapshot(source_persist.snapshot(), source_state).ok());
+    ASSERT_TRUE(test::write_state_machine_snapshot(source_persist.snapshot(), source_state, SnapshotHeader{6, 2, {}}).ok());
 
     SnapshotHeaderPtr source_snap = std::make_shared<SnapshotHeader>();
     ASSERT_TRUE(source_persist.snapshot().load_header(source_snap).ok());
@@ -914,7 +1055,7 @@ TEST_F(ReplicaTest, ReadIndexDoesNotCountLearnerAsQuorum) {
         fake_voter.member(),
     };
     ASSERT_TRUE(manager.add_replica(param).ok());
-    ReplicaPtr replica = manager.get_replica_by_id(replica_id_);
+    ReplicaPtr replica = get_replica(manager, replica_id_);
     ASSERT_NE(replica, nullptr);
 
     manager.start_tick();
@@ -969,7 +1110,7 @@ TEST_F(ReplicaTest, LocalSnapshotKeepsMembershipGrowing) {
                                               "v", "member-grow-request-" + std::to_string(i)});
         ASSERT_TRUE(status.ok()) << test::status_debug_string(status) << ", i=" << i;
     }
-    Replica::ReplicaStateForTest state{};
+    ReplicaStateForTest state{};
     bool has_snapshot = wait_for([&]() {
         Status s = replica->get_replica_state_for_test(state);
         return s.ok() && state.snapshot_index > 0;
@@ -1005,7 +1146,8 @@ TEST_F(ReplicaTest, FaultedReplicaFailsFastAndRejectsNewRequests) {
                                      0,
                                      "aaaa",
                                      false};
-    status = replica->handle_install_snapshot(first_param);
+    InstallSnapshotResult snap_res;
+    status = replica->handle_install_snapshot(first_param, snap_res);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
 
     const fs::path replica_dir = replica_directory_();
@@ -1033,7 +1175,7 @@ TEST_F(ReplicaTest, FaultedReplicaFailsFastAndRejectsNewRequests) {
                                    4,
                                    "aaaa",
                                    false};
-    status = replica->handle_install_snapshot(bad_param);
+    status = replica->handle_install_snapshot(bad_param, snap_res);
     ASSERT_TRUE(status.fail()) << "expected snapshot chunk to fail";
 
     bool faulted = wait_for([&]() {
@@ -1112,9 +1254,9 @@ TEST_F(ReplicaTest, DispatcherSubmitRejectionDoesNotBreakNormalSend) {
     EXPECT_EQ(value, "v");
 }
 
-TEST_F(ReplicaTest, GetFailsBeforeRecoverSucceedsAfter) {
+TEST_F(ReplicaTest, AddReplicaRecoversExistingWalSynchronously) {
     {
-        PersistEngine writer(base_dir_.string(), replica_id_);
+        TestReplicaStore writer(base_dir_.string(), replica_id_);
         ASSERT_TRUE(writer.init().ok());
         ASSERT_TRUE(writer
                         .wal()
@@ -1127,12 +1269,6 @@ TEST_F(ReplicaTest, GetFailsBeforeRecoverSucceedsAfter) {
     ReplicaManager manager(base_dir_.string());
     ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
-
-    ReplicaStatus status_before = replica->get_status();
-    EXPECT_EQ(status_before, ReplicaStatus::INITIALIZING)
-        << "replica must not expose READY before recover";
-
-    manager.recover();
     EXPECT_EQ(replica->get_status(), ReplicaStatus::READY);
 
     manager.start_tick();
@@ -1145,9 +1281,15 @@ TEST_F(ReplicaTest, GetFailsBeforeRecoverSucceedsAfter) {
     EXPECT_EQ(value, "v1");
 }
 
-TEST_F(ReplicaTest, RequestsAreRejectedUntilRecoverCompletes) {
+TEST_F(ReplicaTest, UnopenedReplicaRejectsRequestsUntilOpened) {
+    ReplicaManager empty_manager(base_dir_.string());
+    EXPECT_EQ(empty_manager.put(replica_id_, PutParam{"gate-key", "v2", "gate-put"}).code(),
+              StatusCode::REPLICA_NOT_FOUND);
+    Value value;
+    EXPECT_EQ(empty_manager.get(replica_id_, GetParam{"gate-key"}, value).code(), StatusCode::REPLICA_NOT_FOUND);
+
     {
-        PersistEngine writer(base_dir_.string(), replica_id_);
+        TestReplicaStore writer(base_dir_.string(), replica_id_);
         ASSERT_TRUE(writer.init().ok());
         ASSERT_TRUE(writer.wal()
                             .append_batch({make_entry_(1, 1, WriteOpType::PUT, "gate-key", "v1")})
@@ -1158,22 +1300,6 @@ TEST_F(ReplicaTest, RequestsAreRejectedUntilRecoverCompletes) {
     ReplicaManager manager(base_dir_.string());
     ReplicaPtr replica = add_single_replica_(manager);
     ASSERT_NE(replica, nullptr);
-    EXPECT_EQ(replica->get_status(), ReplicaStatus::INITIALIZING);
-
-    Status put_status = replica->put(PutParam{"gate-key", "v2", "gate-put"});
-    EXPECT_FALSE(put_status.ok()) << "put must be rejected before recover";
-    EXPECT_EQ(put_status.code(), StatusCode::NOT_INIT) << test::status_debug_string(put_status);
-
-    Value value;
-    Status get_status = replica->get(GetParam{"gate-key"}, value);
-    EXPECT_FALSE(get_status.ok()) << "get must be rejected before recover";
-    EXPECT_EQ(get_status.code(), StatusCode::NOT_INIT) << test::status_debug_string(get_status);
-
-    EXPECT_TRUE(manager.add_replica(make_param()).ok());
-    EXPECT_EQ(replica->get_status(), ReplicaStatus::INITIALIZING)
-        << "re-add must not bypass recover";
-
-    manager.recover();
     EXPECT_EQ(replica->get_status(), ReplicaStatus::READY);
 
     manager.start_tick();
@@ -1247,6 +1373,66 @@ private:
     std::shared_ptr<BatchAGate> gate_{std::make_shared<BatchAGate>()};
 };
 
+TEST_F(ReplicaTest, ReadTimeoutBeforeWorkerStartsLeavesNoPendingRequest) {
+    ReplicaManager manager(base_dir_.string());
+    auto replica = add_single_replica_(manager);
+    ASSERT_NE(replica, nullptr);
+    manager.start_tick();
+    replica = wait_until_leader_(manager);
+    ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
+    ASSERT_TRUE(replica->put(PutParam{"k", "v", "read-timeout-seed"}).ok());
+    BatchAScopedPause pause("replica_slot.read_before_start");
+    auto read = std::async(std::launch::async, [&]() {
+        Value value;
+        return manager.get(replica_id_, GetParam{"k"}, value);
+    });
+    struct ReleaseOnExit { BatchAScopedPause& pause; ~ReleaseOnExit() { pause.release(); } } release{pause};
+    ASSERT_TRUE(pause.wait_until_arrived());
+    ASSERT_EQ(read.wait_for(Milliseconds{K_REPLICA_READ_TIMEOUT_MS} + std::chrono::seconds(1)), std::future_status::ready);
+    EXPECT_EQ(read.get().code(), StatusCode::NOT_LEADER);
+    pause.release();
+    EXPECT_EQ(ReplicaManagerTestPeer::pending_reads(manager, replica_id_), 0U);
+    Value value;
+    ASSERT_TRUE(manager.get(replica_id_, GetParam{"k"}, value).ok());
+    EXPECT_EQ(value, "v");
+}
+
+TEST_F(ReplicaTest, ReadTimeoutAfterRegistrationDrainsPendingAndLateResponses) {
+    const int port = alloc_local_port();
+    ASSERT_NE(port, 0);
+    FakePeer peer("read-timeout-peer", ReplicaID{201, 3, 1}, port);
+    ReplicaManager manager(base_dir_.string());
+    auto replica = start_with_peer_(manager, peer);
+    ASSERT_NE(replica, nullptr);
+    BatchAScopedPause pause("replica_slot.read_registered");
+    auto read = std::async(std::launch::async, [&]() {
+        Value value;
+        return manager.get(replica_id_, GetParam{"batch-a-baseline"}, value);
+    });
+    struct ReleaseOnExit { BatchAScopedPause& pause; ~ReleaseOnExit() { pause.release(); } } release{pause};
+    ASSERT_TRUE(pause.wait_until_arrived());
+    ASSERT_EQ(read.wait_for(Milliseconds{K_REPLICA_READ_TIMEOUT_MS} + std::chrono::seconds(1)), std::future_status::ready);
+    EXPECT_EQ(read.get().code(), StatusCode::NOT_LEADER);
+    pause.release();
+    EXPECT_EQ(ReplicaManagerTestPeer::pending_reads(manager, replica_id_), 0U);
+    Value value;
+    ASSERT_TRUE(manager.get(replica_id_, GetParam{"batch-a-baseline"}, value).ok());
+    EXPECT_EQ(value, "value");
+}
+
+TEST_F(ReplicaTest, LateResponseStaysWithDeletedSlotInsteadOfRecreatedReplica) {
+    ReplicaManager manager(base_dir_.string());
+    ASSERT_TRUE(manager.add_replica(make_param_()).ok());
+    auto late = ReplicaManagerTestPeer::delayed_old_response(manager, replica_id_);
+    ASSERT_TRUE(manager.delete_replica(replica_id_).ok());
+    ASSERT_TRUE(manager.add_replica(make_param_()).ok());
+    EXPECT_FALSE(late());
+    auto current = manager.get_replica_view(replica_id_);
+    ASSERT_TRUE(current);
+    EXPECT_EQ(current->current_term, 0);
+    EXPECT_EQ(current->status, ReplicaStatus::READY);
+}
+
 class BatchAPendingPut {
 public:
     BatchAPendingPut(ReplicaPtr replica, FakePeer& peer) : replica_(std::move(replica)) {
@@ -1308,7 +1494,6 @@ TEST_F(ReplicaTest, WalRewriteFailureFailsPendingProposalAndRejectsNewRequests) 
     auto manager = std::make_unique<ReplicaManager>(base_dir_.string());
     auto replica = start_with_peer_(*manager, peer);
     ASSERT_NE(replica, nullptr);
-    manager.reset();
 
     BatchAPendingPut pending(replica, peer);
     ASSERT_TRUE(pending.wait_until_pending());
@@ -1332,7 +1517,6 @@ TEST_F(ReplicaTest, RaftMetaSaveFailureFailsPendingProposalAndRejectsNewRequests
     auto manager = std::make_unique<ReplicaManager>(base_dir_.string());
     auto replica = start_with_peer_(*manager, peer);
     ASSERT_NE(replica, nullptr);
-    manager.reset();
 
     BatchAPendingPut pending(replica, peer);
     ASSERT_TRUE(pending.wait_until_pending());
@@ -1357,9 +1541,9 @@ static Status make_single_kv_snapshot(const fs::path& source_dir, LogIndex index
     }
 
     KvStateMachine source_state(EngineType::MAP);
-    RETURN_IF_INVALID_STATUS(source_state.apply(LogEntry{term, index, WriteOpType::PUT, key, value}))
+    RETURN_IF_INVALID_STATUS(source_state.apply(LogEntry{term, index, WriteOpType::PUT, key, value}).status)
     SnapshotStore source_snapshot(adviskv::snapshot_file(source_dir).string(), source_dir.string());
-    RETURN_IF_INVALID_STATUS(test::write_state_machine_snapshot(source_snapshot, source_state))
+    RETURN_IF_INVALID_STATUS(test::write_state_machine_snapshot(source_snapshot, source_state, SnapshotHeader{index, term, {}}))
 
     std::unique_ptr<SnapshotFileReader> reader;
     bool exists = false;
@@ -1382,7 +1566,6 @@ TEST_F(ReplicaTest, SnapshotRestoreFailureFailsPendingProposalAndRejectsNewReque
     auto manager = std::make_unique<ReplicaManager>(base_dir_.string());
     auto replica = start_with_peer_(*manager, peer);
     ASSERT_NE(replica, nullptr);
-    manager.reset();
 
     const LogIndex snapshot_index = 100;
     const Term snapshot_term = replica->current_term();
@@ -1396,9 +1579,10 @@ TEST_F(ReplicaTest, SnapshotRestoreFailureFailsPendingProposalAndRejectsNewReque
     // 构造文件放在 pending 之前，免得文件 IO 把提案自己的超时预算耗掉。
     BatchAPendingPut pending(replica, peer);
     ASSERT_TRUE(pending.wait_until_pending());
+    InstallSnapshotResult snap_res;
     status = replica->handle_install_snapshot(InstallSnapshotParam{
         replica_id_, replica_id_, replica->current_term(), snapshot_index, snapshot_term,
-        0, truncated, true});
+        0, truncated, true}, snap_res);
     EXPECT_TRUE(status.fail()) << test::status_debug_string(status);
 
     EXPECT_FALSE(fs::exists(adviskv::snapshot_file(replica_directory_())));
@@ -1413,7 +1597,6 @@ TEST_F(ReplicaTest, SnapshotWorkerWriteFailureFailsPendingProposalAndRejectsNewR
     auto manager = std::make_unique<ReplicaManager>(ReplicaRuntimeOptions{base_dir_.string(), 1000, 3});
     auto replica = start_with_peer_(*manager, peer);
     ASSERT_NE(replica, nullptr);
-    manager.reset();
 
     BatchAScopedPause first_worker("snapshot_worker.candidate_written");
     for (int i = 0; i < 4; ++i) {
@@ -1449,7 +1632,6 @@ TEST_F(ReplicaTest, SnapshotWalTruncateFailureFailsPendingProposalAndRejectsNewR
     auto manager = std::make_unique<ReplicaManager>(ReplicaRuntimeOptions{base_dir_.string(), 1000, 3});
     auto replica = start_with_peer_(*manager, peer);
     ASSERT_NE(replica, nullptr);
-    manager.reset();
 
     BatchAScopedPause worker("snapshot_worker.candidate_written");
     ASSERT_TRUE(replica->put(PutParam{"truncate-trigger", "value", "truncate-trigger"}).ok());
@@ -1471,9 +1653,10 @@ TEST_F(ReplicaTest, FaultedManagerRecoverKeepsOldObjectFaultedAndRebuildRestores
     ASSERT_EQ(replica->get_role(), ReplicaRole::LEADER);
     ASSERT_TRUE(replica->put(PutParam{"batch-a-baseline", "value", "batch-a-baseline"}).ok());
     const Term cur_term = replica->current_term();
+    InstallSnapshotResult snap_res;
     EXPECT_EQ(replica->handle_install_snapshot(InstallSnapshotParam{
                   replica_id_, replica_id_, cur_term, 100, cur_term,
-                  0, "aaaa", false}).code(), StatusCode::OK);
+                  0, "aaaa", false}, snap_res).code(), StatusCode::OK);
     const fs::path replica_dir = replica_directory_();
     const std::string session_prefix = "snapshot.receiving.100.";
     std::string session_file;
@@ -1492,20 +1675,20 @@ TEST_F(ReplicaTest, FaultedManagerRecoverKeepsOldObjectFaultedAndRebuildRestores
     }
     EXPECT_EQ(replica->handle_install_snapshot(InstallSnapshotParam{
                   replica_id_, replica_id_, cur_term, 100, cur_term,
-                  4, "aaaa", false}).code(), StatusCode::ERROR);
+                  4, "aaaa", false}, snap_res).code(), StatusCode::ERROR);
     expect_batch_a_faulted(replica);
 
     manager->recover();
-    EXPECT_EQ(manager->get_replica_by_id(replica_id_), replica);
+    EXPECT_TRUE(manager->get_replica_view(replica_id_).has_value());
     expect_batch_a_faulted(replica);
-    manager.reset();
-    std::weak_ptr<Replica> old = replica;
+    std::weak_ptr<ReplicaClient> old = replica;
     replica.reset();
     ASSERT_TRUE(old.expired());
+    manager.reset();
 
     ReplicaManager rebuilt(base_dir_.string());
     rebuilt.recover();
-    replica = rebuilt.get_replica_by_id(replica_id_);
+    replica = get_replica(rebuilt, replica_id_);
     ASSERT_NE(replica, nullptr);
     EXPECT_EQ(replica->get_status(), ReplicaStatus::READY);
     rebuilt.start_tick();
@@ -1539,12 +1722,14 @@ TEST_F(ReplicaTest, DeleteReplicaWaitsForSnapshotWorkerAndRepeatedDestructorIsSa
         ASSERT_TRUE(wait_for([&] { return replica->get_status() == ReplicaStatus::FAULTED; }));
         EXPECT_EQ(deletion.wait_for(std::chrono::milliseconds(0)), std::future_status::timeout)
             << "shutdown returned while snapshot worker still held its context";
+        EXPECT_EQ(manager.delete_replica(replica_id_).code(), StatusCode::RETRY_ERROR);
+        EXPECT_TRUE(fs::exists(replica_directory_()));
         worker.release();
         ASSERT_EQ(deletion.wait_for(std::chrono::seconds(2)), std::future_status::ready);
         EXPECT_TRUE(deletion.get().ok());
-        EXPECT_EQ(manager.get_replica_by_id(replica_id_), nullptr);
+        EXPECT_FALSE(manager.get_replica_view(replica_id_).has_value());
         EXPECT_FALSE(fs::exists(replica_directory_()));
-        std::weak_ptr<Replica> old = replica;
+        std::weak_ptr<ReplicaClient> old = replica;
         replica.reset();
         EXPECT_TRUE(old.expired());
     }
@@ -1601,8 +1786,9 @@ TEST_F(ReplicaTest, RemoteSnapshotBeatsStaleLocalCandidate) {
     Status status = make_single_kv_snapshot(base_dir_ / "snapshot-source", 100, cur_term,
                                            "t-key", "tv", t_payload);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
+    InstallSnapshotResult snap_res;
     status = replica->handle_install_snapshot(InstallSnapshotParam{
-        replica_id_, replica_id_, cur_term, 100, cur_term, 0, t_payload, true});
+        replica_id_, replica_id_, cur_term, 100, cur_term, 0, t_payload, true}, snap_res);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     peer.service()->set_own_term(cur_term);
 
@@ -1659,8 +1845,9 @@ TEST_F(ReplicaTest, LocalCandidateAndReceiveSessionDoNotShareFiles) {
     ASSERT_FALSE(candidate_name.empty());
 
     const Term cur_term = replica->current_term();
+    InstallSnapshotResult snap_res;
     Status status = replica->handle_install_snapshot(InstallSnapshotParam{
-        replica_id_, replica_id_, cur_term, 100, cur_term, 0, "TTTT", false});
+        replica_id_, replica_id_, cur_term, 100, cur_term, 0, "TTTT", false}, snap_res);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     const std::string session_prefix = "snapshot.receiving.100.";
     fs::path session_file = find_session_tmp_file(replica_directory_(), session_prefix);
@@ -1673,7 +1860,7 @@ TEST_F(ReplicaTest, LocalCandidateAndReceiveSessionDoNotShareFiles) {
     }
 
     status = replica->handle_install_snapshot(InstallSnapshotParam{
-        replica_id_, replica_id_, cur_term, 100, cur_term, 4, "UUUU", false});
+        replica_id_, replica_id_, cur_term, 100, cur_term, 4, "UUUU", false}, snap_res);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
     EXPECT_EQ(fs::file_size(session_file), 8U);
     peer.service()->set_own_term(cur_term);
@@ -1756,7 +1943,7 @@ TEST_F(ReplicaTest, GetCompletesWithOneBlockedFollower) {
         healthy_peer.member(),
     };
     ASSERT_TRUE(manager.add_replica(param).ok());
-    auto replica = manager.get_replica_by_id(replica_id_);
+    auto replica = get_replica(manager, replica_id_);
     ASSERT_NE(replica, nullptr);
     manager.start_tick();
     replica = wait_until_leader_(manager);
@@ -1791,7 +1978,7 @@ TEST_F(ReplicaTest, GetCompletesWithOneBlockedFollower) {
 TEST_F(ReplicaTest, LocalPublishCrashRecoversWithSnapshotAsAuthority) {
     auto crash_child = [this]() {
         ::setenv("ADVISKV_ENABLE_CRASH_POINT", "persist.after_local_snapshot_publish", 1);
-        PersistEngine persist(base_dir_.string(), replica_id_);
+        TestReplicaStore persist(base_dir_.string(), replica_id_);
         if (persist.init().fail()) ::_exit(3);
         if (persist.wal().append_batch({
                 LogEntry{1, 1, WriteOpType::PUT, "k1", "v1"},
@@ -1802,7 +1989,7 @@ TEST_F(ReplicaTest, LocalPublishCrashRecoversWithSnapshotAsAuthority) {
         snap.header.apply_index = 2;
         snap.header.apply_term = 1;
         snap.kvs = {KV{"k1", "v1"}, KV{"k2", "v2"}};
-        if (persist.snapshot().write_local_snapshot_candidate(snap, {}, 2).fail()) ::_exit(5);
+        if (persist.snapshot().write_local_snapshot_candidate(snap).fail()) ::_exit(5);
         bool published = false;
         if (persist.snapshot().publish_local_snapshot(2, published).fail() || !published) ::_exit(6);
         ::_exit(0);
@@ -1810,13 +1997,13 @@ TEST_F(ReplicaTest, LocalPublishCrashRecoversWithSnapshotAsAuthority) {
 
     ASSERT_EXIT((crash_child()), ::testing::ExitedWithCode(137), "");
 
-    PersistEngine recovered(base_dir_.string(), replica_id_);
+    TestReplicaStore recovered(base_dir_.string(), replica_id_);
     ASSERT_TRUE(recovered.init().ok());
-    PersistEngine::RecoverResult result;
+    TestReplicaStore::RecoverResult result;
     Status status = recovered.recover(result);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
-    ASSERT_NE(result.snapshot, nullptr);
-    EXPECT_EQ(result.snapshot->apply_index, 2);
+    ASSERT_TRUE(result.snapshot.has_value());
+    EXPECT_EQ(result.snapshot->header.apply_index, 2);
     ASSERT_EQ(result.wal_entries.size(), 1U);
     EXPECT_EQ(result.wal_entries[0].index, 3);
     EXPECT_FALSE(result.need_recover);
@@ -1830,7 +2017,7 @@ TEST_F(ReplicaTest, LocalPublishCrashRecoversWithSnapshotAsAuthority) {
 TEST_F(ReplicaTest, RemotePublishCrashRecoversWithSnapshotAsAuthority) {
     auto crash_child = [this]() {
         ::setenv("ADVISKV_ENABLE_CRASH_POINT", "persist.after_remote_snapshot_publish", 1);
-        PersistEngine persist(base_dir_.string(), replica_id_);
+        TestReplicaStore persist(base_dir_.string(), replica_id_);
         if (persist.init().fail()) ::_exit(3);
         if (persist.wal().append_batch({
                 LogEntry{1, 1, WriteOpType::PUT, "old-1", "v1"},
@@ -1854,14 +2041,14 @@ TEST_F(ReplicaTest, RemotePublishCrashRecoversWithSnapshotAsAuthority) {
 
     ASSERT_EXIT((crash_child()), ::testing::ExitedWithCode(137), "");
 
-    PersistEngine recovered(base_dir_.string(), replica_id_);
+    TestReplicaStore recovered(base_dir_.string(), replica_id_);
     ASSERT_TRUE(recovered.init().ok());
-    PersistEngine::RecoverResult result;
+    TestReplicaStore::RecoverResult result;
     Status status = recovered.recover(result);
     ASSERT_TRUE(status.ok()) << test::status_debug_string(status);
-    ASSERT_NE(result.snapshot, nullptr);
-    EXPECT_EQ(result.snapshot->apply_index, 100);
-    EXPECT_EQ(result.snapshot->apply_term, 7);
+    ASSERT_TRUE(result.snapshot.has_value());
+    EXPECT_EQ(result.snapshot->header.apply_index, 100);
+    EXPECT_EQ(result.snapshot->header.apply_term, 7);
     EXPECT_TRUE(result.wal_entries.empty());
     EXPECT_FALSE(result.need_recover);
 }

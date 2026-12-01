@@ -1,4 +1,4 @@
-#include "meta_client.h"
+#include "sdk/meta_admin_client.h"
 
 #include <chrono>
 
@@ -9,15 +9,15 @@
 #include "common/define.h"
 #include "common/proto/codec.h"
 
-namespace adviskv::cli {
+namespace adviskv::sdk {
 
-MetaClient::MetaClient(const MetaTarget& target) : target_(target) {
+MetaAdminClient::MetaAdminClient(const MetaTarget& target) : target_(target) {
     const std::string endpoint = fmt::format("{}:{}", target_.endpoint.ip, target_.endpoint.port);
     auto channel = grpc::CreateChannel(endpoint, grpc::InsecureChannelCredentials());
     stub_ = meta_rpc::MetaService::NewStub(channel);
 }
 
-Status MetaClient::create_db(const std::string& db_name, const std::string& zone, DatabaseID* db_id) const {
+Status MetaAdminClient::create_db(const std::string& db_name, const std::string& zone, DatabaseID* db_id) const {
     RETURN_IF_INVALID_PARAM(target_)
     RETURN_IF_INVALID_CONDITION(db_id != nullptr, "db_id should not be nullptr")
 
@@ -39,7 +39,7 @@ Status MetaClient::create_db(const std::string& db_name, const std::string& zone
     return Status::OK();
 }
 
-Status MetaClient::drop_db(const std::string& db_name, DatabaseID* db_id) const {
+Status MetaAdminClient::drop_db(const std::string& db_name, DatabaseID* db_id) const {
     RETURN_IF_INVALID_PARAM(target_)
     RETURN_IF_INVALID_CONDITION(db_id != nullptr, "db_id should not be nullptr")
 
@@ -60,7 +60,7 @@ Status MetaClient::drop_db(const std::string& db_name, DatabaseID* db_id) const 
     return Status::OK();
 }
 
-Status MetaClient::create_table(const std::string& db_name, const std::string& table_name, int32_t shard_count,
+Status MetaAdminClient::create_table(const std::string& db_name, const std::string& table_name, int32_t shard_count,
                                 int32_t replica_count, TableID* table_id, std::string resource,
                                 EngineType engine_type) const {
     RETURN_IF_INVALID_PARAM(target_)
@@ -88,7 +88,26 @@ Status MetaClient::create_table(const std::string& db_name, const std::string& t
     return Status::OK();
 }
 
-Status MetaClient::alter_table_replica_count(const std::string& db_name, const std::string& table_name,
+Status MetaAdminClient::drop_table(const std::string& db_name, const std::string& table_name) const {
+    RETURN_IF_INVALID_PARAM(target_)
+
+    meta_rpc::DropTableRequest request;
+    request.set_db_name(db_name);
+    request.set_table_name(table_name);
+
+    meta_rpc::DropTableResponse response;
+    grpc::ClientContext context;
+    context.set_deadline(std::chrono::system_clock::now() + Milliseconds(target_.timeout_ms));
+
+    grpc::Status grpc_status = stub_->DropTable(&context, request, &response);
+    if (!grpc_status.ok()) {
+        return Status::RPC_ERROR(fmt::format("Meta DropTable RPC failed, grpc code = {}, msg = {}",
+                                             static_cast<int>(grpc_status.error_code()), grpc_status.error_message()));
+    }
+    return codec::base_rsp_to_status(response.base_rsp());
+}
+
+Status MetaAdminClient::alter_table_replica_count(const std::string& db_name, const std::string& table_name,
                                              int32_t replica_count, TableID* table_id) const {
     RETURN_IF_INVALID_PARAM(target_)
     RETURN_IF_INVALID_CONDITION(table_id != nullptr, "table_id should not be nullptr")
@@ -112,7 +131,7 @@ Status MetaClient::alter_table_replica_count(const std::string& db_name, const s
     return Status::OK();
 }
 
-Status MetaClient::get_table(const std::string& db_name, const std::string& table_name, TableInfo* table_info) const {
+Status MetaAdminClient::get_table(const std::string& db_name, const std::string& table_name, TableInfo* table_info) const {
     RETURN_IF_INVALID_PARAM(target_)
     RETURN_IF_INVALID_CONDITION(table_info != nullptr, "table_info should not be nullptr")
 
@@ -144,4 +163,4 @@ Status MetaClient::get_table(const std::string& db_name, const std::string& tabl
     return Status::OK();
 }
 
-}  // namespace adviskv::cli
+}  // namespace adviskv::sdk

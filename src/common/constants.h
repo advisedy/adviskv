@@ -63,6 +63,8 @@ inline constexpr int32_t K_REPLICA_PROPOSAL_COMMIT_TIMEOUT_MS = 1000;
 // 读操作等待结果最长时间
 inline constexpr int32_t K_REPLICA_READ_TIMEOUT_MS = 2000;
 
+inline constexpr uint64_t K_INVALID_READ_ID = 0;
+
 // 每批处理的写操作数量上限
 inline constexpr std::size_t K_REPLICA_MAX_PROPOSAL_BATCH_SIZE = 64;
 

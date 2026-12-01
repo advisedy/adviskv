@@ -10,7 +10,7 @@
 #include "meta.grpc.pb.h"
 #include "meta/model/model.h"
 
-namespace adviskv::cli {
+namespace adviskv::sdk {
 
 struct MetaTarget {
     Endpoint endpoint;
@@ -34,15 +34,16 @@ struct TableInfo {
     std::string last_error_msg;
 };
 
-class MetaClient {
+class MetaAdminClient {
 public:
-    explicit MetaClient(const MetaTarget& target);
+    explicit MetaAdminClient(const MetaTarget& target);
 
     Status create_db(const std::string& db_name, const std::string& zone, DatabaseID* db_id) const;
     Status drop_db(const std::string& db_name, DatabaseID* db_id) const;
     Status create_table(const std::string& db_name, const std::string& table_name, int32_t shard_count,
                         int32_t replica_count, TableID* table_id, std::string resource_pool,
                         EngineType engine_type = EngineType::MAP) const;
+    Status drop_table(const std::string& db_name, const std::string& table_name) const;
     Status alter_table_replica_count(const std::string& db_name, const std::string& table_name, int32_t replica_count,
                                      TableID* table_id) const;
     Status get_table(const std::string& db_name, const std::string& table_name, TableInfo* table_info) const;
@@ -52,4 +53,4 @@ private:
     std::unique_ptr<meta_rpc::MetaService::Stub> stub_;
 };
 
-}  // namespace adviskv::cli
+}  // namespace adviskv::sdk

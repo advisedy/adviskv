@@ -40,30 +40,15 @@ struct PutParam {
     const Key& key;
     const Value& value;
     std::string request_id{};
-
-    Status validate() const {
-        if (request_id.empty()) {
-            return Status::INVALID_ARGUMENT("request_id is required for put");
-        }
-        return Status::OK();
-    }
 };
 
 struct GetParam {
     const Key& key;
-    Status validate() const { return Status::OK(); }
 };
 
 struct DelParam {
     const Key& key;
     std::string request_id{};
-
-    Status validate() const {
-        if (request_id.empty()) {
-            return Status::INVALID_ARGUMENT("request_id is required for delete");
-        }
-        return Status::OK();
-    }
 };
 
 struct ReplicaRuntimeOptions {
