@@ -83,7 +83,7 @@ inline bool run_follower_snapshot_catchup_write_gap_case(
 
     if (!wait_replica_snapshot_index_at_least_for_test(
             states.leader.endpoint, states.route.shard_id.table_id,
-            states.route.shard_id.shard_index, 1, gap_options,
+            states.route.shard_id.shard_seq, 1, gap_options,
             std::chrono::milliseconds(gap_options.timeout_ms))) {
         return false;
     }
@@ -140,7 +140,7 @@ inline bool run_follower_snapshot_catchup_verify_case(const Options& options) {
     }
     if (!wait_replica_snapshot_index_at_least_for_test(
             replica_states.leader.endpoint, replica_states.route.shard_id.table_id,
-            replica_states.route.shard_id.shard_index, 1, options,
+            replica_states.route.shard_id.shard_seq, 1, options,
             std::chrono::milliseconds(options.timeout_ms))) {
         return false;
     }
@@ -157,13 +157,13 @@ inline bool run_follower_snapshot_catchup_verify_case(const Options& options) {
     for (const auto& replica : replica_states.followers) {
         if (!wait_replica_apply_index_at_least_for_test(
                 replica.endpoint, replica_states.route.shard_id.table_id,
-                replica_states.route.shard_id.shard_index, target_index, options,
+                replica_states.route.shard_id.shard_seq, target_index, options,
                 std::chrono::milliseconds(options.timeout_ms))) {
             return false;
         }
         if (!wait_replica_snapshot_index_at_least_for_test(
                 replica.endpoint, replica_states.route.shard_id.table_id,
-                replica_states.route.shard_id.shard_index, 1, options,
+                replica_states.route.shard_id.shard_seq, 1, options,
                 std::chrono::milliseconds(options.timeout_ms))) {
             return false;
         }

@@ -27,7 +27,7 @@ inline Status check_table_routes_is_valid(TableRouteInfo& table) {
         if (route.shard_id.table_id != table.table_id) {
             return Status::INVALID_ARGUMENT("invalid");
         }
-        ranges.push_back({route.shard_id.shard_index, route.hash_range});
+        ranges.push_back({route.shard_id.shard_seq, route.hash_range});
     }
     return check_shard_ranges_is_valid(table.shard_count, ranges);
 }
@@ -35,7 +35,7 @@ inline Status check_table_routes_is_valid(TableRouteInfo& table) {
 inline size_t locate_route(const TableRouteInfo& table, std::string_view key) {
     std::vector<ShardRange> ranges;
     for (const ShardRoute& route : table.routes) {
-        ranges.push_back({route.shard_id.shard_index, route.hash_range});
+        ranges.push_back({route.shard_id.shard_seq, route.hash_range});
     }
     return find_shard_range(ranges, hash_bucket_for_key(key));
 }

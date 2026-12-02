@@ -19,7 +19,7 @@ Node make_heartbeat_node(const NodeID& node_id, NodeStatus status,
                           last_heartbeat_ts}};
 }
 
-Replica make_replica(const NodeID& node_id, ReplicaIndex replica_index,
+Replica make_replica(const NodeID& node_id, ReplicaSeq replica_index,
                      ReplicaPhase phase, int32_t port) {
     ReplicaState state{};
     state.phase = phase;
@@ -31,7 +31,7 @@ Table make_table() {
     TableState state{};
     state.phase = TablePhase::CREATING;
     return Table{1001,
-                 TableSpec{11, "commerce", "orders", EngineType::MAP, make_shard_ranges(1), 1, "pool-a"},
+                 TableSpec{11, "commerce", "orders", EngineType::MAP, make_shard_ranges(1), 1, 1, "pool-a"},
                  state};
 }
 

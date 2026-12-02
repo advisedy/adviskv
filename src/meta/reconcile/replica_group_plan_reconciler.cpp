@@ -47,20 +47,20 @@ Status ReplicaGroupPlanReconciler::reconcile_table_(const Table& table) {
 
 Status ReplicaGroupPlanReconciler::reconcile_present_table_(const Table& table) {
     for (const auto& range : table.spec.shard_ranges) {
-        ShardIndex shard_index = range.shard_index;
-        Status status = ensure_group_for_shard_(table, shard_index);
+        ShardSeq shard_seq = range.shard_seq;
+        Status status = ensure_group_for_shard_(table, shard_seq);
         if (status.fail()) {
             LOG_WARN(
                     "[ReplicaGroupPlan] ensure group failed, table_id={}, "
                     "shard={}, msg={}",
-                    table.table_id, shard_index, status.msg());
+                    table.table_id, shard_seq, status.msg());
         }
     }
     return Status::OK();
 }
 
-Status ReplicaGroupPlanReconciler::ensure_group_for_shard_(const Table& table, ShardIndex shard_index) {
-    ShardID shard_id{table.table_id, shard_index};
+Status ReplicaGroupPlanReconciler::ensure_group_for_shard_(const Table& table, ShardSeq shard_seq) {
+    ShardID shard_id{table.table_id, shard_seq};
     return store_->write_with([&](MetaStoreTxn& txn) -> Status {
         TableOr current;
         RETURN_IF_INVALID_STATUS(txn.get_table(table.table_id, current))
@@ -110,8 +110,8 @@ Status ReplicaGroupPlanReconciler::reconcile_absent_table_(const Table& table) {
         }
 
         for (const auto& range : current->spec.shard_ranges) {
-            ShardIndex shard_index = range.shard_index;
-            ShardID shard_id{current->table_id, shard_index};
+            ShardSeq shard_seq = range.shard_seq;
+            ShardID shard_id{current->table_id, shard_seq};
             ReplicaGroupOr group_or;
             RETURN_IF_INVALID_STATUS(txn.get_replica_group(shard_id, group_or))
 

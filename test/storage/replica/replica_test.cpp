@@ -283,7 +283,7 @@ public:
 
 private:
     static ReplicaID decode_replica_id_(const pb::ReplicaID& in) {
-        return ReplicaID{in.table_id(), in.shard_index(), in.replica_seq()};
+        return ReplicaID{in.table_id(), in.shard_seq(), in.replica_seq()};
     }
 
     ReplicaID self_id_;
@@ -1042,8 +1042,8 @@ TEST_F(ReplicaTest, ReadIndexDoesNotCountLearnerAsQuorum) {
     ASSERT_NE(fake_voter_port, 0);
     ASSERT_NE(learner_port, 0);
 
-    ReplicaID fake_voter_id{replica_id_.table_id, replica_id_.shard_index, 1};
-    ReplicaID learner_id{replica_id_.table_id, replica_id_.shard_index, 2};
+    ReplicaID fake_voter_id{replica_id_.table_id, replica_id_.shard_seq, 1};
+    ReplicaID learner_id{replica_id_.table_id, replica_id_.shard_seq, 2};
 
     FakePeer fake_voter("fake-voter", fake_voter_id, fake_voter_port);
     FakePeer learner("learner", learner_id, learner_port);
@@ -1094,7 +1094,7 @@ TEST_F(ReplicaTest, ReadIndexDoesNotCountLearnerAsQuorum) {
 TEST_F(ReplicaTest, LocalSnapshotKeepsMembershipGrowing) {
     const int learner_port = alloc_local_port();
     ASSERT_NE(learner_port, 0);
-    ReplicaID learner_id{replica_id_.table_id, replica_id_.shard_index, 1};
+    ReplicaID learner_id{replica_id_.table_id, replica_id_.shard_seq, 1};
     FakePeer learner("learner", learner_id, learner_port);
 
     ReplicaManager manager(base_dir_.string());
@@ -1212,7 +1212,7 @@ TEST_F(ReplicaTest, ApplyFailureEntersFaulted) {
     poison.term = cur_term;
     poison.index = 3;
     poison.op_type = WriteOpType::PROMOTE_VOTER;
-    poison.config_replica_id = ReplicaID{replica_id_.table_id, replica_id_.shard_index, 99};
+    poison.config_replica_id = ReplicaID{replica_id_.table_id, replica_id_.shard_seq, 99};
 
     AppendEntriesParam ae{replica_id_, replica_id_, cur_term, {poison}, /*prev_log_index=*/2,
                           /*prev_log_term=*/cur_term, /*leader_commit=*/3};
@@ -1930,8 +1930,8 @@ TEST_F(ReplicaTest, GetCompletesWithOneBlockedFollower) {
     ASSERT_NE(blocked_port, 0);
     ASSERT_NE(healthy_port, 0);
 
-    ReplicaID blocked_id{replica_id_.table_id, replica_id_.shard_index, 1};
-    ReplicaID healthy_id{replica_id_.table_id, replica_id_.shard_index, 2};
+    ReplicaID blocked_id{replica_id_.table_id, replica_id_.shard_seq, 1};
+    ReplicaID healthy_id{replica_id_.table_id, replica_id_.shard_seq, 2};
     FakePeer blocked_peer("blocked-follower", blocked_id, blocked_port);
     FakePeer healthy_peer("healthy-follower", healthy_id, healthy_port);
 

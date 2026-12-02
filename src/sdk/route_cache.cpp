@@ -119,7 +119,7 @@ void RouteCache::publish_table_routes_(TableRouteInfo table_routes) {
     next->routes = std::move(table_routes.routes);
     next->shard_ranges.reserve(next->routes.size());
     for (const auto& route : next->routes) {
-        next->shard_ranges.push_back({route.shard_id.shard_index, route.hash_range});
+        next->shard_ranges.push_back({route.shard_id.shard_seq, route.hash_range});
     }
     snapshot_.publish(next);
     ADVISKV_METRICS_COUNTER("sdk_route_cache_table_routes_update");

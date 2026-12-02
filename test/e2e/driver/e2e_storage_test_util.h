@@ -26,7 +26,7 @@ struct ReplicaState {
 };
 
 bool get_replica_state_for_test(const Endpoint& endpoint, TableID table_id,
-                                ShardIndex shard_index, const Options& options,
+                                ShardSeq shard_seq, const Options& options,
                                 ReplicaState* state, std::string* error);
 
 struct RouteReplicaStatesForTest {
@@ -41,12 +41,12 @@ bool get_route_replica_states_for_test(E2EContext* context, const Key& key,
                                        std::string* error);
 
 bool wait_replica_apply_index_at_least_for_test(
-    const Endpoint& endpoint, TableID table_id, ShardIndex shard_index,
+    const Endpoint& endpoint, TableID table_id, ShardSeq shard_seq,
     int64_t target_apply_index, const Options& options,
     std::chrono::milliseconds timeout);
 
 bool wait_replica_snapshot_index_at_least_for_test(
-    const Endpoint& endpoint, TableID table_id, ShardIndex shard_index,
+    const Endpoint& endpoint, TableID table_id, ShardSeq shard_seq,
     int64_t target_snapshot_index, const Options& options,
     std::chrono::milliseconds timeout);
 

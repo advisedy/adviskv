@@ -22,8 +22,7 @@ using KV = std::pair<Key, Value>;
 
 using DatabaseID = int32_t;
 using TableID = int32_t;
-using ShardIndex = int32_t;
-using ReplicaIndex = int32_t;
+using ShardSeq = int32_t;
 using ReplicaSeq = int32_t;
 using NodeID = std::string;
 

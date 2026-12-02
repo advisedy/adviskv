@@ -115,7 +115,7 @@ TEST(NodeSelectorTest, SelectsOnlyHealthyNodesFromResourcePool) {
     ASSERT_TRUE(status.ok());
 
     ASSERT_EQ(result.shards.size(), 1U);
-    EXPECT_EQ(result.shards[0].shard_index, 0);
+    EXPECT_EQ(result.shards[0].shard_seq, 0);
     expect_node_ids(result.shards[0].nodes, {"node-a", "node-b"});
 }
 
@@ -298,9 +298,9 @@ TEST(NodeSelectorTest, BalancesLoadAcrossMultipleShards) {
     ASSERT_TRUE(status.ok());
 
     ASSERT_EQ(result.shards.size(), 3U);
-    EXPECT_EQ(result.shards[0].shard_index, 0);
-    EXPECT_EQ(result.shards[1].shard_index, 1);
-    EXPECT_EQ(result.shards[2].shard_index, 2);
+    EXPECT_EQ(result.shards[0].shard_seq, 0);
+    EXPECT_EQ(result.shards[1].shard_seq, 1);
+    EXPECT_EQ(result.shards[2].shard_seq, 2);
     expect_node_ids(result.shards[0].nodes, {"node-a", "node-b"});
     expect_node_ids(result.shards[1].nodes, {"node-c", "node-a"});
     expect_node_ids(result.shards[2].nodes, {"node-b", "node-c"});

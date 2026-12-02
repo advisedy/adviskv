@@ -41,7 +41,7 @@ protected:
 
         record.tables.push_back(Table{
                 101,
-                TableSpec{1, "app", "users", EngineType::MAP, make_shard_ranges(8), 3, "pool-a"},
+                TableSpec{1, "app", "users", EngineType::MAP, make_shard_ranges(8), 8, 3, "pool-a"},
                 table_state,
         });
 
@@ -74,7 +74,7 @@ protected:
 
         record.tables.push_back(Table{
                 202,
-                TableSpec{2, "billing", "orders", EngineType::MAP, make_shard_ranges(16), 5, "pool-b"},
+                TableSpec{2, "billing", "orders", EngineType::MAP, make_shard_ranges(16), 16, 5, "pool-b"},
                 table_state,
         });
 
@@ -142,8 +142,8 @@ protected:
             EXPECT_EQ(actual_table.shard_count(), expected_table.shard_count());
             ASSERT_EQ(actual_table.spec.shard_ranges.size(), expected_table.spec.shard_ranges.size());
             for (size_t i = 0; i < actual_table.spec.shard_ranges.size(); ++i) {
-                EXPECT_EQ(actual_table.spec.shard_ranges[i].shard_index,
-                          expected_table.spec.shard_ranges[i].shard_index);
+                EXPECT_EQ(actual_table.spec.shard_ranges[i].shard_seq,
+                          expected_table.spec.shard_ranges[i].shard_seq);
                 EXPECT_EQ(actual_table.spec.shard_ranges[i].range, expected_table.spec.shard_ranges[i].range);
             }
             EXPECT_EQ(actual_table.spec.target_replica_count, expected_table.spec.target_replica_count);
@@ -351,7 +351,7 @@ TEST_F(MetaPersistEngineTest, LoadIntEnumFails) {
   "replicas": [],
   "replica_groups": [
     {
-      "shard_id": {"table_id": 202, "shard_index": 3},
+      "shard_id": {"table_id": 202, "shard_seq": 3},
       "mode": 2, "target_replica_count": 2, "desired_members": [], "seq_allocator": 2
     }
   ]

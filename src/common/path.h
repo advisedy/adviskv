@@ -31,7 +31,7 @@ inline std::filesystem::path meta_file(const std::filesystem::path& data_dir) {
 
 // Storage 的副本目录和正式文件，保持现有磁盘布局不变。
 inline std::filesystem::path replica_dir(const std::filesystem::path& data_dir, const ReplicaID& replica_id) {
-    return data_dir / (std::to_string(replica_id.table_id) + "-" + std::to_string(replica_id.shard_index));
+    return data_dir / (std::to_string(replica_id.table_id) + "-" + std::to_string(replica_id.shard_seq));
 }
 
 inline std::filesystem::path wal_file(const std::filesystem::path& dir) { return dir / "wal.log"; }

@@ -20,7 +20,7 @@ private:
     Status run_();
     Status reconcile_table_(const Table& table);
     Status reconcile_present_table_(const Table& table);
-    Status ensure_group_for_shard_(const Table& table, ShardIndex shard_index);
+    Status ensure_group_for_shard_(const Table& table, ShardSeq shard_seq);
     Status reconcile_absent_table_(const Table& table);
 
     MetaStore* store_{nullptr};

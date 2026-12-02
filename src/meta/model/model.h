@@ -154,6 +154,9 @@ struct TableSpec {
     std::string name;
     EngineType engine_type{EngineType::MAP};
     std::vector<ShardRange> shard_ranges{};
+    // 表内 shard_seq 分配器水位：建表时设为 shard_count，只增不减，删了不回填。
+    // Split 分新号时从这里取，保证 ShardID 永不复用。
+    ShardSeq next_shard_seq{0};
     int32_t target_replica_count{0};
     std::string resource_pool;
 };

@@ -274,8 +274,8 @@ bool less_replica_id(const ReplicaID& lhs, const ReplicaID& rhs) {
     if (lhs.table_id != rhs.table_id) {
         return lhs.table_id < rhs.table_id;
     }
-    if (lhs.shard_index != rhs.shard_index) {
-        return lhs.shard_index < rhs.shard_index;
+    if (lhs.shard_seq != rhs.shard_seq) {
+        return lhs.shard_seq < rhs.shard_seq;
     }
     return lhs.replica_seq < rhs.replica_seq;
 }
@@ -284,7 +284,7 @@ bool less_shard_id(const ShardID& lhs, const ShardID& rhs) {
     if (lhs.table_id != rhs.table_id) {
         return lhs.table_id < rhs.table_id;
     }
-    return lhs.shard_index < rhs.shard_index;
+    return lhs.shard_seq < rhs.shard_seq;
 }
 
 }  // namespace

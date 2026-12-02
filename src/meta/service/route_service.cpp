@@ -36,13 +36,13 @@ Status RouteService::get_table_routes(const GetTableRoutesParam& param, Table* o
         RETURN_IF_INVALID_STATUS(check_shard_ranges_is_valid(table->shard_count(), table->spec.shard_ranges))
         routes.reserve(to<size_t>(table->shard_count()));
         for (const ShardRange& range : table->spec.shard_ranges) {
-            ShardIndex shard_index = range.shard_index;
+            ShardSeq shard_seq = range.shard_seq;
             ShardRouteOr route;
-            ShardID shard_id{table->table_id, shard_index};
+            ShardID shard_id{table->table_id, shard_seq};
             RETURN_IF_INVALID_STATUS(txn.get_shard_route(shard_id, route))
             if (route.is_empty() && !param.include_unavailable) {
                 return Status::ROUTE_NOT_FOUND(
-                        fmt::format("route not found, table_id={}, shard_id={}", table->table_id, shard_index));
+                        fmt::format("route not found, table_id={}, shard_id={}", table->table_id, shard_seq));
             }
             ShardRoute entry;
             entry.shard_id = shard_id;

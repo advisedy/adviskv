@@ -103,7 +103,7 @@ grpc::Status StorageServiceImpl::Put(grpc::ServerContext* context, const rpc::Pu
         LOG_WARN(
                 "replica put failed, table_id = {}, shard_id = {}, key = {}, value "
                 "= {}, msg = {}",
-                replica_id.table_id, replica_id.shard_index, request->key(), request->value(), status.msg());
+                replica_id.table_id, replica_id.shard_seq, request->key(), request->value(), status.msg());
     }
 
     if (status.ok()) {
@@ -136,7 +136,7 @@ grpc::Status StorageServiceImpl::Get(grpc::ServerContext* context, const rpc::Ge
         LOG_WARN(
                 "replica get failed, table_id = {}, shard_id = {}, key = {}, msg = "
                 "{}",
-                replica_id.table_id, replica_id.shard_index, request->key(), status.msg());
+                replica_id.table_id, replica_id.shard_seq, request->key(), status.msg());
     }
     codec::status_to_base_rsp(response, status);
     if (status.fail()) {
@@ -170,7 +170,7 @@ grpc::Status StorageServiceImpl::Delete(grpc::ServerContext* context, const rpc:
         LOG_WARN(
                 "replica delete failed, table_id = {}, shard_id = {}, key = {}, "
                 "msg = {}",
-                replica_id.table_id, replica_id.shard_index, request->key(), status.msg());
+                replica_id.table_id, replica_id.shard_seq, request->key(), status.msg());
     }
 
     codec::status_to_base_rsp(response, status);
@@ -441,7 +441,7 @@ grpc::Status StorageServiceImpl::TestGetReplicaState(grpc::ServerContext* contex
 
     ShardID shard_id{
             request->table_id(),
-            request->shard_index(),
+            request->shard_seq(),
     };
     auto replica = replica_manager_->get_replica_view_by_shard(shard_id);
     if (!replica) {

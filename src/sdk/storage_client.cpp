@@ -18,7 +18,7 @@ StorageClient::StorageClient(const KVClientConf& conf) : conf_(conf) {}
 Status StorageClient::select_leader_replica_(const ShardRoute& route, RouteReplica* selected) {
     RETURN_IF_NULLPTR(selected, "selected replica should not be nullptr")
     RETURN_IF_INVALID_CONDITION(route.shard_id.table_id >= 0, "route.shard_id.table_id invalid")
-    RETURN_IF_INVALID_CONDITION(route.shard_id.shard_index >= 0, "route.shard_id.shard_index invalid")
+    RETURN_IF_INVALID_CONDITION(route.shard_id.shard_seq >= 0, "route.shard_id.shard_seq invalid")
     RETURN_IF_INVALID_CONDITION(!route.replicas.empty(), "route replicas should not empty")
 
     for (const RouteReplica& replica : route.replicas) {
@@ -59,8 +59,8 @@ Status StorageClient::call_leader_(const ShardRoute& route, std::string_view op_
     if (status.fail()) {
         ADVISKV_METRICS_COUNTER(fmt::format("sdk_storage_{}_select_endpoint_failure", op_name));
         ADVISKV_SDK_LOG(LogLevel::WARN,
-                        "select leader replica for {} failed, table_id={}, shard_index={}, key={}, status={}", op_name,
-                        route.shard_id.table_id, route.shard_id.shard_index, key, status.to_string());
+                        "select leader replica for {} failed, table_id={}, shard_seq={}, key={}, status={}", op_name,
+                        route.shard_id.table_id, route.shard_id.shard_seq, key, status.to_string());
         return status;
     }
 
@@ -82,10 +82,10 @@ Status StorageClient::call_leader_(const ShardRoute& route, std::string_view op_
         ADVISKV_METRICS_COUNTER(fmt::format("sdk_storage_{}_rpc_failure", op_name));
         ADVISKV_SDK_LOG(LogLevel::ERROR,
                         "Storage {} RPC failed, endpoint={}:{}, table_id={}, "
-                        "shard_index={}, replica_id={}, key={}, grpc_code={}, "
+                        "shard_seq={}, replica_id={}, key={}, grpc_code={}, "
                         "msg={}",
                         op_name, leader.endpoint.ip, leader.endpoint.port, route.shard_id.table_id,
-                        route.shard_id.shard_index, leader.replica_id.to_string(), key,
+                        route.shard_id.shard_seq, leader.replica_id.to_string(), key,
                         static_cast<int>(grpc_status.error_code()), grpc_status.error_message());
         return Status::RPC_ERROR(fmt::format("Storage {} RPC failed, grpc code = {}, msg = {}", op_name,
                                              static_cast<int>(grpc_status.error_code()), grpc_status.error_message()));
@@ -93,10 +93,10 @@ Status StorageClient::call_leader_(const ShardRoute& route, std::string_view op_
     if (Status status = codec::base_rsp_to_status(response->base_rsp()); status.fail()) {
         ADVISKV_SDK_LOG(LogLevel::WARN,
                         "Storage {} returns non-ok, endpoint={}:{}, "
-                        "table_id={}, shard_index={}, replica_id={}, key={}, "
+                        "table_id={}, shard_seq={}, replica_id={}, key={}, "
                         "code={}, msg={}",
                         op_name, leader.endpoint.ip, leader.endpoint.port, route.shard_id.table_id,
-                        route.shard_id.shard_index, leader.replica_id.to_string(), key, response->base_rsp().code(),
+                        route.shard_id.shard_seq, leader.replica_id.to_string(), key, response->base_rsp().code(),
                         response->base_rsp().msg());
         return status;
     }

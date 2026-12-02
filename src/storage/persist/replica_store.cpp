@@ -35,7 +35,7 @@ Status ReplicaStore::init() {
     if (data_dir_.empty()) {
         return Status::INVALID_ARGUMENT("persist engine init error: data_dir is epmty");
     }
-    if (ReplicaID& id = replica_id_; id.replica_seq == -1 or id.shard_index == -1 or id.table_id == -1) {
+    if (ReplicaID& id = replica_id_; id.replica_seq == -1 or id.shard_seq == -1 or id.table_id == -1) {
         return Status::INVALID_ARGUMENT(
                 fmt::format("persist engine init error: replica_id:{} invalid", replica_id_.to_string()));
     }

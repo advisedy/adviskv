@@ -325,7 +325,7 @@ TEST_F(NodeAgentTest, StartRegistersNodeAndSendsPeriodicHeartbeat) {
     EXPECT_EQ(heartbeat.dc(), "dc1");
     ASSERT_EQ(heartbeat.replica_info_list_size(), 1);
     EXPECT_EQ(heartbeat.replica_info_list(0).replica_id().table_id(), 101);
-    EXPECT_EQ(heartbeat.replica_info_list(0).replica_id().shard_index(), 7);
+    EXPECT_EQ(heartbeat.replica_info_list(0).replica_id().shard_seq(), 7);
     EXPECT_EQ(heartbeat.replica_info_list(0).replica_id().replica_seq(), 0);
     EXPECT_EQ(heartbeat.replica_info_list(0).role(), to<int32_t>(ReplicaRole::FOLLOWER));
     EXPECT_EQ(heartbeat.replica_info_list(0).status(), to<int32_t>(StorageReplicaStatus::READY));

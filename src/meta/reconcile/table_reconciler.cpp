@@ -132,17 +132,17 @@ Status TableReconciler::ensure_all_shards_ok_(MetaStoreTxn& txn, Table& table, b
     all_shards_ok = true;
     RETURN_IF_INVALID_STATUS(check_shard_ranges_is_valid(table.shard_count(), table.spec.shard_ranges))
     for (const auto& range : table.spec.shard_ranges) {
-        ShardIndex shard_index = range.shard_index;
-        ShardID shard_id{table.table_id, shard_index};
+        ShardSeq shard_seq = range.shard_seq;
+        ShardID shard_id{table.table_id, shard_seq};
 
         std::vector<Replica> replicas;
         RETURN_IF_INVALID_STATUS(txn.list_replicas_by_shard(shard_id, replicas))
         if (to<int32>(replicas.size()) != table.spec.target_replica_count) {
             LOG_WARN(
                     "[TableReconciler] shard not ready: replica count mismatch, "
-                    "table_id={}, shard_index={}, replicas.size()={}, "
+                    "table_id={}, shard_seq={}, replicas.size()={}, "
                     "table.spec.target_replica_count={}",
-                    table.table_id, shard_index, replicas.size(), table.spec.target_replica_count);
+                    table.table_id, shard_seq, replicas.size(), table.spec.target_replica_count);
             all_shards_ok = false;
             return Status::OK();
         }
@@ -155,10 +155,10 @@ Status TableReconciler::ensure_all_shards_ok_(MetaStoreTxn& txn, Table& table, b
             if (replica.state.phase != ReplicaPhase::READY || !is_raft_voter(observed.member_type)) {
                 LOG_WARN(
                         "[TableReconciler] shard not ready: replica not ready, "
-                        "table_id={}, shard_index={}, replica_id={}, "
+                        "table_id={}, shard_seq={}, replica_id={}, "
                         "phase={}, storage_status={}, role={}, member_type={}, "
                         "term={}, endpoint={}:{}",
-                        table.table_id, shard_index, replica.replica_id.to_string(),
+                        table.table_id, shard_seq, replica.replica_id.to_string(),
                         static_cast<int32>(replica.state.phase),
                         static_cast<int32>(observed.storage_status), static_cast<int32>(observed.raft_role),
                         static_cast<int32>(observed.member_type), observed.term, observed.endpoint.ip,
@@ -179,18 +179,18 @@ Status TableReconciler::ensure_all_shards_ok_(MetaStoreTxn& txn, Table& table, b
                     LOG_WARN(
                             "[TableReconciler] shard not ready: replica group "
                             "mismatch, "
-                            "table_id={}, shard_index={}, group_empty=true, "
+                            "table_id={}, shard_seq={}, group_empty=true, "
                             "expected_replica_count={}",
-                            table.table_id, shard_index, table.spec.target_replica_count);
+                            table.table_id, shard_seq, table.spec.target_replica_count);
                 } else {
                     LOG_WARN(
                             "[TableReconciler] shard not ready: replica group "
                             "mismatch, "
-                            "table_id={}, shard_index={}, group_empty=false, "
+                            "table_id={}, shard_seq={}, group_empty=false, "
                             "mode={}, "
                             "target_replica_count={}, desired_members={}, "
                             "expected_replica_count={}",
-                            table.table_id, shard_index, to<int32>(group->mode), group->target_replica_count,
+                            table.table_id, shard_seq, to<int32>(group->mode), group->target_replica_count,
                             to<int32>(group->desired_members.size()), table.spec.target_replica_count);
                 }
 
@@ -201,9 +201,9 @@ Status TableReconciler::ensure_all_shards_ok_(MetaStoreTxn& txn, Table& table, b
                 if (ready_replica_ids.find(replica_id) == ready_replica_ids.end()) {
                     LOG_WARN(
                             "[TableReconciler] shard not ready: desired member is "
-                            "not ready, table_id={}, shard_index={}, "
+                            "not ready, table_id={}, shard_seq={}, "
                             "replica_id={}",
-                            table.table_id, shard_index, replica_id.to_string());
+                            table.table_id, shard_seq, replica_id.to_string());
                     all_shards_ok = false;
                     return Status::OK();
                 }
@@ -220,8 +220,8 @@ Status TableReconciler::ensure_all_shards_ok_(MetaStoreTxn& txn, Table& table, b
         if (route.is_empty() || !route->is_writable()) {
             LOG_WARN(
                     "[TableReconciler] shard not ready: route not writable, "
-                    "table_id={}, shard_index={}, route_empty={}, entries={}",
-                    table.table_id, shard_index, route.is_empty(),
+                    "table_id={}, shard_seq={}, route_empty={}, entries={}",
+                    table.table_id, shard_seq, route.is_empty(),
                     route.is_empty() ? to<int>(-1) : to<int>(route->replicas.size()));
             all_shards_ok = false;
             return Status::OK();
@@ -263,8 +263,8 @@ Status TableReconciler::finalize_absent_table_(Table& table) {
 Status TableReconciler::ensure_all_shards_deleted_(MetaStoreTxn& txn, Table& table, bool& all_shards_deleted) {
     all_shards_deleted = true;
     for (const auto& range : table.spec.shard_ranges) {
-        ShardIndex shard_index = range.shard_index;
-        ShardID shard_id{table.table_id, shard_index};
+        ShardSeq shard_seq = range.shard_seq;
+        ShardID shard_id{table.table_id, shard_seq};
 
         std::vector<Replica> replicas;
         RETURN_IF_INVALID_STATUS(txn.list_replicas_by_shard(shard_id, replicas))

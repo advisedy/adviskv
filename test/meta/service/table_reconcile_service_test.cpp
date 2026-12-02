@@ -162,7 +162,7 @@ void put_route(MetaStore& store, std::vector<RouteReplica> replicas) {
 
 GetTableRoutesParam make_get_table_routes_param() { return GetTableRoutesParam{"commerce", "orders", false}; }
 
-void report_replica_heartbeat(ServiceHarness& services, const NodeID& node_id, int32_t port, ReplicaIndex replica_index,
+void report_replica_heartbeat(ServiceHarness& services, const NodeID& node_id, int32_t port, ReplicaSeq replica_index,
                               ReplicaRole role, StorageReplicaStatus status, Term term) {
     HeartBeatParam param;
     param.node_id = node_id;

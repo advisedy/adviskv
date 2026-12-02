@@ -16,7 +16,7 @@ TableNameKey make_table_name_key(const Table& table) {
     return key;
 }
 
-ShardKey make_shard_key(const ReplicaKey& key) { return ShardKey{key.table_id, key.shard_index}; }
+ShardKey make_shard_key(const ReplicaKey& key) { return ShardKey{key.table_id, key.shard_seq}; }
 
 void cleanup_empty_node_set(std::unordered_map<NodeID, std::unordered_set<ReplicaKey, ReplicaKeyHash>>& index,
                             const NodeID& node_id) {

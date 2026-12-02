@@ -71,12 +71,12 @@ Status MetaRouteClient::get_table_routes(TableRouteInfo* table_routes, Milliseco
         ShardRoute route;
         route.shard_id.table_id = next.table_id;
         RETURN_IF_INVALID_CONDITION(codec::decode(route_pb, route), "table route is not valid")
-        ShardIndex shard_index = route.shard_id.shard_index;
+        ShardSeq shard_seq = route.shard_id.shard_seq;
         RETURN_IF_INVALID_CONDITION(
-                shard_index >= 0,
-                fmt::format("table route shard_index invalid, shard_index={}, shard_count={}", shard_index, shard_count))
+                shard_seq >= 0,
+                fmt::format("table route shard_seq invalid, shard_seq={}, shard_count={}", shard_seq, shard_count))
         RETURN_IF_INVALID_CONDITION(include_unavailable || route.replicas.size() > 0,
-                                    fmt::format("table route replicas should not empty, shard_index={}", shard_index))
+                                    fmt::format("table route replicas should not empty, shard_seq={}", shard_seq))
         for (const RouteReplica& route_replica : route.replicas) {
             RETURN_IF_INVALID_CONDITION(route_replica.replica_id.get_shard_id() == route.shard_id,
                                         "route replica belongs to another shard")

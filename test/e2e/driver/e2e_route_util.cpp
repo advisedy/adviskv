@@ -77,7 +77,7 @@ bool wait_route_has_leader(E2EContext* context, const Key& key, RouteReplica* le
                             *leader = replica;
                         }
                         return CheckResult::pass(fmt::format("{}:{} shard={}", replica.endpoint.ip,
-                                                             replica.endpoint.port, route.shard_id.shard_index));
+                                                             replica.endpoint.port, route.shard_id.shard_seq));
                     }
                 }
                 return CheckResult::fail("leader replica not found");

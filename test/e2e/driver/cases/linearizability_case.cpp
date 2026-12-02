@@ -198,7 +198,7 @@ bool run_linearizability_probe(const Options& options) {
             }
         }
         ReplicaState state;
-        if (!get_replica_state_for_test(endpoint, route.shard_id.table_id, route.shard_id.shard_index,
+        if (!get_replica_state_for_test(endpoint, route.shard_id.table_id, route.shard_id.shard_seq,
                                         rpc_options, &state, &error)) {
             return CheckResult::fail(error);
         }
@@ -308,14 +308,14 @@ bool run_replica_probe_case(const Options& options) {
             if (!get_route(&context, options.key, &route, &error)) {
                 return CheckResult::fail(error);
             }
-            if (!get_replica_state_for_test(target, route.shard_id.table_id, route.shard_id.shard_index,
+            if (!get_replica_state_for_test(target, route.shard_id.table_id, route.shard_id.shard_seq,
                                             options, &state, &error)) {
                 return CheckResult::fail(error);
             }
             if (!state.exists) {
                 return CheckResult::fail(
-                    fmt::format("{} does not host a replica of table_id={}, shard_index={}", target.to_string(),
-                                route.shard_id.table_id, route.shard_id.shard_index));
+                    fmt::format("{} does not host a replica of table_id={}, shard_seq={}", target.to_string(),
+                                route.shard_id.table_id, route.shard_id.shard_seq));
             }
             if (state.status != StorageReplicaStatus::READY) {
                 return CheckResult::fail(fmt::format("{} not ready: status={}", target.to_string(),

@@ -28,8 +28,8 @@ Status RouteReconciler::run_() {
     }
     for (auto& table : tables) {
         for (const ShardRange& range : table.spec.shard_ranges) {
-            ShardIndex i = range.shard_index;
-            Status s = check_shard_route_(table, to<ShardIndex>(i));
+            ShardSeq i = range.shard_seq;
+            Status s = check_shard_route_(table, to<ShardSeq>(i));
             if (s.fail()) {
                 LOG_WARN(
                         "[RouteReconciler] route task update shard route failed, "
@@ -37,18 +37,18 @@ Status RouteReconciler::run_() {
                         "msg={}",
                         table.table_id, i, s.msg());
             } else {
-                LOG_DEBUG("[RouteReconciler] route ready, table_id={}, shard_index={}", table.table_id, i);
+                LOG_DEBUG("[RouteReconciler] route ready, table_id={}, shard_seq={}", table.table_id, i);
             }
         }
     }
     return Status::OK();
 }
 
-Status RouteReconciler::check_shard_route_(const Table& table, ShardIndex shard_index) {
+Status RouteReconciler::check_shard_route_(const Table& table, ShardSeq shard_seq) {
     ADVISKV_METRICS_TIMER("meta_route_check_shard_route");
     ADVISKV_METRICS_COUNTER("meta_route_check_shard_route_request");
 
-    ShardID shard_id{table.table_id, shard_index};
+    ShardID shard_id{table.table_id, shard_seq};
     Status route_status{Status::OK()};
 
     Status status = store_->write_with([&](MetaStoreTxn& txn) -> Status {
@@ -57,8 +57,8 @@ Status RouteReconciler::check_shard_route_(const Table& table, ShardIndex shard_
             ADVISKV_METRICS_COUNTER("meta_route_delete_shard_route_request");
             RETURN_IF_INVALID_STATUS(txn.delete_shard_route(shard_id))
             LOG_WARN(
-                    "[RouteReconciler] check_shard_route, clear_route_and_return, table_id={}, shard_index={}, msg={}",
-                    shard_id.table_id, shard_id.shard_index, msg);
+                    "[RouteReconciler] check_shard_route, clear_route_and_return, table_id={}, shard_seq={}, msg={}",
+                    shard_id.table_id, shard_id.shard_seq, msg);
             return Status::OK();
         };
 
@@ -69,7 +69,7 @@ Status RouteReconciler::check_shard_route_(const Table& table, ShardIndex shard_
             (current_table->state.phase != TablePhase::CREATING && current_table->state.phase != TablePhase::RESIZING &&
              current_table->state.phase != TablePhase::READY) ||
             std::none_of(current_table->spec.shard_ranges.begin(), current_table->spec.shard_ranges.end(),
-                         [&](const ShardRange& range) { return range.shard_index == shard_index; })) {
+                         [&](const ShardRange& range) { return range.shard_seq == shard_seq; })) {
             ADVISKV_METRICS_COUNTER("meta_route_delete_shard_route_request");
             RETURN_IF_INVALID_STATUS(txn.delete_shard_route(shard_id))
             return Status::OK();

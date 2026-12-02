@@ -108,7 +108,7 @@ Status ReplicaGroupMembershipReconciler::run_() {
             LOG_WARN(
                     "[ReplicaGroupMembership] reconcile failed, shard=({},{}), "
                     "msg={}",
-                    group.shard_id.table_id, group.shard_id.shard_index, status.msg());
+                    group.shard_id.table_id, group.shard_id.shard_seq, status.msg());
         }
     }
     return Status::OK();
@@ -366,7 +366,7 @@ Status ReplicaGroupMembershipReconciler::add_members_(const ReplicaGroup& group,
         new_rids.reserve(count_to_add);
         for (int32_t i = 0; i < count_to_add; ++i) {
             ReplicaSeq seq = current.seq_allocator.get_next_id();
-            ReplicaID rid{current.shard_id.table_id, current.shard_id.shard_index, seq};
+            ReplicaID rid{current.shard_id.table_id, current.shard_id.shard_seq, seq};
             Replica replica;
             replica.replica_id = rid;
             replica.spec.dc = nodes[i].meta.dc;

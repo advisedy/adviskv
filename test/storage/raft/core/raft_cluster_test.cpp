@@ -34,11 +34,11 @@ class RaftCluster {
     // 创建一个有num_nodes节点数量的raft group
     void create(int num_nodes, int table_id) {
         table_id_ = table_id;
-        int shard_index = 0;
+        int shard_seq = 0;
 
         all_members_.clear();
         for (int i = 0; i < num_nodes; i++) {
-            ReplicaID rid{table_id_, shard_index, i};
+            ReplicaID rid{table_id_, shard_seq, i};
             PeerMember member;
             member.node_id = "node_" + std::to_string(i);
             member.replica_id = rid;

@@ -18,11 +18,11 @@
 namespace adviskv {
 using Json = nlohmann::json;
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ReplicaID, table_id, shard_index, replica_seq)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ShardID, table_id, shard_index)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ReplicaID, table_id, shard_seq, replica_seq)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ShardID, table_id, shard_seq)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Endpoint, ip, port)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(HashRange, start, end)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ShardRange, shard_index, range)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ShardRange, shard_seq, range)
 
 template <typename T>
 void to_json(Json& j, const IDAllocator<T>& allocator) {
@@ -146,8 +146,8 @@ inline void from_json(const Json& j, ReplicaGroupMode& v) {
 
 // 字段只列一次，编码和解码都按结构体的层级处理。
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Database, db_id, name, zone)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(TableSpec, db_id, db_name, name, engine_type, shard_ranges, target_replica_count,
-                                   resource_pool)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(TableSpec, db_id, db_name, name, engine_type, shard_ranges, next_shard_seq,
+                                   target_replica_count, resource_pool)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(TableState, phase, operation_id, last_error_msg, create_ts, update_ts)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Table, table_id, spec, state)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ReplicaSpec, dc, assign_node_id, engine_type)

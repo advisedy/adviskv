@@ -44,6 +44,9 @@ std::vector<PeerMember> build_shard_members(const MetaStoreTxn& txn, const Shard
     return members;
 }
 
+// 比如说，当扩容的时候，不仅是新节点需要创建replica，raftgroup里的leader也需要执行add member（在新replica创建完之后）
+// 这个函数就是得出来那些拥有replica是leader的nodes需要传递的command
+// 把ADD MEMBER或者REMOVE MEMBER写到result.expects里面去，到时候leader直接通过replica里的shard id知道是哪一个group
 Status append_reconfig_command_for_leader(const MetaStoreTxn& txn, const HeartBeatParam& param,
                                           HeartBeatResult& result) {
     std::vector<ReplicaGroup> groups;
@@ -186,7 +189,7 @@ Status ReplicaGroupService::build_heartbeat_result(const HeartBeatParam& param, 
 
         // 期望有却没上报
         for (const Replica& r : replicas) {
-            ShardID shard_id{r.replica_id.table_id, r.replica_id.shard_index};
+            ShardID shard_id{r.replica_id.table_id, r.replica_id.shard_seq};
             if (!in_desired_members(shard_id, r.replica_id)) continue;
             if (reported_ids.count(r.replica_id)) continue;
 
@@ -205,7 +208,7 @@ Status ReplicaGroupService::build_heartbeat_result(const HeartBeatParam& param, 
 
         // 上报了却不该有
         for (const HeartBeatReplicaInfo& info : param.replica_list) {
-            ShardID shard_id{info.replica_id.table_id, info.replica_id.shard_index};
+            ShardID shard_id{info.replica_id.table_id, info.replica_id.shard_seq};
             ReplicaGroupOr group_or;
             RETURN_IF_INVALID_STATUS(txn.get_replica_group(shard_id, group_or))
             if (group_or.has_value()) {

@@ -12,14 +12,14 @@ namespace adviskv::meta {
 namespace {
 
 constexpr TableID K_TEST_TABLE_ID = 1001;
-constexpr ShardIndex K_TEST_SHARD_INDEX = 0;
+constexpr ShardSeq K_TEST_SHARD_INDEX = 0;
 
 Table make_table() {
     TableState state{};
     state.phase = TablePhase::READY;
     return Table{
         K_TEST_TABLE_ID,
-        TableSpec{11, "commerce", "orders", EngineType::MAP, make_shard_ranges(1), 3, "pool-a"},
+        TableSpec{11, "commerce", "orders", EngineType::MAP, make_shard_ranges(1), 1, 3, "pool-a"},
         state};
 }
 
@@ -33,7 +33,7 @@ struct ReplicaFixture {
     ReplicaObserved observed;
 };
 
-ReplicaFixture make_replica(ReplicaIndex replica_index, const NodeID& node_id,
+ReplicaFixture make_replica(ReplicaSeq replica_index, const NodeID& node_id,
                             int32_t port, ReplicaRole role, Term term) {
     ReplicaState state{};
     state.phase = ReplicaPhase::READY;

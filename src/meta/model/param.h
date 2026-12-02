@@ -28,7 +28,7 @@ struct PlaceNodesParam {
 };
 
 struct ShardPlacement {
-    ShardIndex shard_index{0};
+    ShardSeq shard_seq{0};
     std::vector<Node> nodes;
 };
 
@@ -45,7 +45,7 @@ struct CreateReplicaParam {
 
     Status validate() const {
         RETURN_IF_INVALID_CONDITION(replica_id.table_id >= 0, "table_id should be greater than or equal to 0")
-        RETURN_IF_INVALID_CONDITION(replica_id.shard_index >= 0, "shard_index should be greater than or equal to 0")
+        RETURN_IF_INVALID_CONDITION(replica_id.shard_seq >= 0, "shard_seq should be greater than or equal to 0")
         RETURN_IF_INVALID_CONDITION(replica_id.replica_seq >= 0, "replica_index should be greater than or equal to 0")
         RETURN_IF_INVALID_CONDITION(!members.empty(), "members should not empty")
         RETURN_IF_INVALID_CONDITION(!endpoint.ip.empty(), "endpoint ip should not empty")
@@ -60,7 +60,7 @@ struct DeleteReplicaParam {
 
     Status validate() const {
         RETURN_IF_INVALID_CONDITION(replica_id.table_id >= 0, "table_id should be greater than or equal to 0")
-        RETURN_IF_INVALID_CONDITION(replica_id.shard_index >= 0, "shard_index should be greater than or equal to 0")
+        RETURN_IF_INVALID_CONDITION(replica_id.shard_seq >= 0, "shard_seq should be greater than or equal to 0")
         RETURN_IF_INVALID_CONDITION(replica_id.replica_seq >= 0, "replica_index should be greater than or equal to 0")
         RETURN_IF_INVALID_CONDITION(!endpoint.ip.empty(), "endpoint ip should not empty")
         RETURN_IF_INVALID_CONDITION(endpoint.port > 0, "endpoint port should greater than 0")
@@ -74,7 +74,7 @@ struct GetReplicaInfoParam {
 
     Status validate() const {
         RETURN_IF_INVALID_CONDITION(replica_id.table_id >= 0, "table_id should be greater than or equal to 0")
-        RETURN_IF_INVALID_CONDITION(replica_id.shard_index >= 0, "shard_index should be greater than or equal to 0")
+        RETURN_IF_INVALID_CONDITION(replica_id.shard_seq >= 0, "shard_seq should be greater than or equal to 0")
         RETURN_IF_INVALID_CONDITION(replica_id.replica_seq >= 0, "replica_index should be greater than or equal to 0")
         RETURN_IF_INVALID_CONDITION(!endpoint.ip.empty(), "endpoint ip should not empty")
         RETURN_IF_INVALID_CONDITION(endpoint.port > 0, "endpoint port should greater than 0")
@@ -133,7 +133,7 @@ struct HeartBeatParam {
         for (const HeartBeatReplicaInfo& info : replica_list) {
             RETURN_IF_INVALID_CONDITION(info.replica_id.replica_seq >= 0, "info replica seq should >= 0");
             RETURN_IF_INVALID_CONDITION(info.replica_id.table_id >= 0, "info table id should >= 0");
-            RETURN_IF_INVALID_CONDITION(info.replica_id.shard_index >= 0, "info shard index should >= 0");
+            RETURN_IF_INVALID_CONDITION(info.replica_id.shard_seq >= 0, "info shard index should >= 0");
             RETURN_IF_INVALID_CONDITION(info.term >= 0, "info term should >= 0");
         }
         return Status::OK();

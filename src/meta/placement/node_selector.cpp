@@ -109,7 +109,7 @@ Status DefaultNodeSelector::select_table_nodes(const PlaceNodesParam& param, Tab
     res.shards.reserve(param.shard_count);
     for (int32_t shard_idx = 0; shard_idx < param.shard_count; ++shard_idx) {
         ShardPlacement shard;
-        shard.shard_index = shard_idx;
+        shard.shard_seq = shard_idx;
         shard.nodes.reserve(param.replica_count);
 
         std::unordered_set<NodeID> selected_node_ids;

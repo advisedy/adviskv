@@ -9,7 +9,7 @@ message BaseRsp {
 
 message ReplicaID {
   int32 table_id = 1;
-  int32 shard_index = 2;
+  int32 shard_seq = 2;
   int32 replica_seq = 3;
 }
 
@@ -50,7 +50,7 @@ message HashRange {
 }
 
 message ShardRoute {
-    int32 shard_index = 1;
+    int32 shard_seq = 1;
     repeated RouteReplica replicas = 2;
     HashRange hash_range = 3;
 }

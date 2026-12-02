@@ -12,7 +12,7 @@ Table make_table(TableID table_id, const std::string& db_name, const std::string
     TableState state{};
     state.phase = TablePhase::CREATING;
     return Table{table_id,
-                 TableSpec{11, db_name, table_name, EngineType::MAP, make_shard_ranges(2), 2, "pool-a"},
+                 TableSpec{11, db_name, table_name, EngineType::MAP, make_shard_ranges(2), 2, 2, "pool-a"},
                  state};
 }
 
@@ -36,8 +36,8 @@ std::vector<ReplicaID> sorted_replicas(std::vector<ReplicaID> replicas) {
         if (lhs.table_id != rhs.table_id) {
             return lhs.table_id < rhs.table_id;
         }
-        if (lhs.shard_index != rhs.shard_index) {
-            return lhs.shard_index < rhs.shard_index;
+        if (lhs.shard_seq != rhs.shard_seq) {
+            return lhs.shard_seq < rhs.shard_seq;
         }
         return lhs.replica_seq < rhs.replica_seq;
     });

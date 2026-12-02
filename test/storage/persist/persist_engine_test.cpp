@@ -875,8 +875,8 @@ TEST_F(ReplicaStoreTest, OpenSnapshotReaderRejectsBodyCrcMismatch) {
 TEST_F(ReplicaStoreTest, ReceivedSnapshotPublishRejectsBodyCrcMismatch) {
     // 这条走接收发布路径：rename 前的 verify 是全文件 crc 重放，body 里
     // 改一个字节（不动 trailer）也必须被拦住，坏文件不许发布。
-    // 参考快照写在另一个目录下（目录名只看 table_id+shard_index，所以换个
-    // shard_index）——接收方（make_engine）那边本来就没有已发布快照，
+    // 参考快照写在另一个目录下（目录名只看 table_id+shard_seq，所以换个
+    // shard_seq）——接收方（make_engine）那边本来就没有已发布快照，
     // "拒绝后不该出现发布文件"这个断言才有意义。
     const ReplicaID source_replica_id{101, 8, 9};
     write_reference_snapshot(base_dir_, source_replica_id);

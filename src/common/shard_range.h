@@ -22,7 +22,7 @@ struct HashRange {
 };
 
 struct ShardRange {
-    ShardIndex shard_index{-1};
+    ShardSeq shard_seq{-1};
     HashRange range;
 };
 
@@ -56,22 +56,22 @@ inline Status check_shard_ranges_is_valid(int32 count, const std::vector<ShardRa
     if (ranges.size() != (size_t)(count)) {
         return Status::INVALID_ARGUMENT("invalid hash range count");
     }
-    std::unordered_set<ShardIndex> ids;
+    std::unordered_set<ShardSeq> ids;
     uint32 expected_start = 0;
     for (size_t i = 0; i < ranges.size(); ++i) {
         auto& shard_range = ranges[i];
-        if (shard_range.shard_index < 0) {
-            return Status::INVALID_ARGUMENT("shard_range.shard_index < 0");
+        if (shard_range.shard_seq < 0) {
+            return Status::INVALID_ARGUMENT("shard_range.shard_seq < 0");
         }
-        if (auto it = ids.find(shard_range.shard_index); it != ids.end()) {
-            return Status::INVALID_ARGUMENT("shard_range.shard_index is not unqiue");
+        if (auto it = ids.find(shard_range.shard_seq); it != ids.end()) {
+            return Status::INVALID_ARGUMENT("shard_range.shard_seq is not unqiue");
         }
         if (shard_range.range.start != expected_start || shard_range.range.end <= shard_range.range.start ||
             shard_range.range.end > K_HASH_BUCKET_COUNT ||
             (i + 1 == ranges.size() && shard_range.range.end != K_HASH_BUCKET_COUNT)) {
             return Status::INVALID_ARGUMENT("hash ranges is not valid");
         }
-        ids.insert(shard_range.shard_index);
+        ids.insert(shard_range.shard_seq);
         expected_start = shard_range.range.end;
     }
     return Status::OK();

@@ -66,12 +66,12 @@ inline bool decode(const pb::Endpoint& in, Endpoint& out) {
 
 inline void encode(const ReplicaID& in, pb::ReplicaID& out) {
     out.set_table_id(in.table_id);
-    out.set_shard_index(in.shard_index);
+    out.set_shard_seq(in.shard_seq);
     out.set_replica_seq(in.replica_seq);
 }
 
 inline bool decode(const pb::ReplicaID& in, ReplicaID& out) {
-    out = ReplicaID{in.table_id(), in.shard_index(), in.replica_seq()};
+    out = ReplicaID{in.table_id(), in.shard_seq(), in.replica_seq()};
     return true;
 }
 
@@ -203,7 +203,7 @@ inline bool decode(const pb::RouteReplica& in, RouteReplica& out) {
 }
 
 inline void encode(const ShardRoute& in, pb::ShardRoute& out) {
-    out.set_shard_index(in.shard_id.shard_index);
+    out.set_shard_seq(in.shard_id.shard_seq);
     for (const RouteReplica& replica : in.replicas) {
         encode(replica, *out.add_replicas());
     }
@@ -211,7 +211,7 @@ inline void encode(const ShardRoute& in, pb::ShardRoute& out) {
 }
 
 inline bool decode(const pb::ShardRoute& in, ShardRoute& out) {
-    out.shard_id.shard_index = in.shard_index();
+    out.shard_id.shard_seq = in.shard_seq();
     out.replicas.clear();
     for (const auto& replica_pb : in.replicas()) {
         RouteReplica replica;

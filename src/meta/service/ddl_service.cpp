@@ -95,6 +95,7 @@ Status DdlService::create_table(const CreateTableParam& param, Table* table) {
         created.spec.name = param.table_name;
         created.spec.engine_type = param.engine_type;
         created.spec.shard_ranges = make_shard_ranges(param.shard_count);
+        created.spec.next_shard_seq = param.shard_count;
         created.spec.target_replica_count = param.replica_count;
         created.spec.resource_pool = param.resource_pool;
         created.state.phase = TablePhase::CREATING;

@@ -185,14 +185,14 @@ template <>
 struct BinaryCodec<ReplicaID> : std::true_type {
     static Status encode(const ReplicaID& value, BinaryWriter& writer) {
         RETURN_IF_INVALID_STATUS(binary::encode(value.table_id, writer))
-        RETURN_IF_INVALID_STATUS(binary::encode(value.shard_index, writer))
+        RETURN_IF_INVALID_STATUS(binary::encode(value.shard_seq, writer))
         RETURN_IF_INVALID_STATUS(binary::encode(value.replica_seq, writer))
         return Status::OK();
     }
 
     static Status decode(BinaryReader& reader, ReplicaID& value) {
         RETURN_IF_INVALID_STATUS(binary::decode(reader, value.table_id))
-        RETURN_IF_INVALID_STATUS(binary::decode(reader, value.shard_index))
+        RETURN_IF_INVALID_STATUS(binary::decode(reader, value.shard_seq))
         RETURN_IF_INVALID_STATUS(binary::decode(reader, value.replica_seq))
         return Status::OK();
     }

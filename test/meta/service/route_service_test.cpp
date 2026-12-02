@@ -12,7 +12,7 @@ Table make_table() {
     TableState state{};
     state.phase = TablePhase::READY;
     return Table{1001,
-                 TableSpec{11, "commerce", "orders", EngineType::MAP, make_shard_ranges(4), 2, "pool-a"},
+                 TableSpec{11, "commerce", "orders", EngineType::MAP, make_shard_ranges(4), 4, 2, "pool-a"},
                  state};
 }
 
@@ -25,8 +25,8 @@ ShardRoute make_route(const ShardID& shard_id,
     for (size_t i = 0; i < roles.size(); ++i) {
         const bool leader = roles[i] == ReplicaRole::LEADER;
         RouteReplica replica;
-        replica.replica_id = ReplicaID{shard_id.table_id, shard_id.shard_index,
-                                       static_cast<ReplicaIndex>(i)};
+        replica.replica_id = ReplicaID{shard_id.table_id, shard_id.shard_seq,
+                                       static_cast<ReplicaSeq>(i)};
         replica.endpoint = Endpoint{
             leader && !valid_leader_endpoint ? "" : "127.0.0." + std::to_string(i + 1),
             leader && !valid_leader_endpoint ? 0 : static_cast<int32_t>(18080 + i)};

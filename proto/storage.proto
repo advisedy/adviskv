@@ -128,7 +128,7 @@ message InstallSnapshotResponse {
 
 message TestGetReplicaStateRequest {
   int32 table_id = 1;
-  int32 shard_index = 2;
+  int32 shard_seq = 2;
 }
 
 message TestGetReplicaStateResponse {

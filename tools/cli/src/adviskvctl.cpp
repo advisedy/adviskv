@@ -24,7 +24,7 @@ namespace {
 
 using adviskv::DatabaseID;
 using adviskv::EngineType;
-using adviskv::ShardIndex;
+using adviskv::ShardSeq;
 using adviskv::Status;
 using adviskv::TableID;
 using adviskv::sdk::MetaAdminClient;
@@ -470,8 +470,8 @@ private:
     }
 
     void print_route_(const adviskv::ShardRoute& route_info, const std::string& indent) const {
-        fmt::print("{}shard: table_id={} shard_index={}\n", indent, route_info.shard_id.table_id,
-                   route_info.shard_id.shard_index);
+        fmt::print("{}shard: table_id={} shard_seq={}\n", indent, route_info.shard_id.table_id,
+                   route_info.shard_id.shard_seq);
         fmt::print("{}hash_range: [{}, {})\n", indent, route_info.hash_range.start, route_info.hash_range.end);
         fmt::print("{}route_state: {}\n", indent, route_info.is_writable() ? "WRITABLE" : "UNAVAILABLE");
         fmt::print("{}replicas:\n", indent);

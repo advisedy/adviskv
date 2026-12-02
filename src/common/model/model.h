@@ -35,15 +35,15 @@ struct Endpoint {
 
 struct ShardID {
     TableID table_id{-1};
-    ShardIndex shard_index{-1};
+    ShardSeq shard_seq{-1};
 
     ShardID() = default;
-    ShardID(TableID table_id, ShardIndex shard_index) : table_id(table_id), shard_index(shard_index) {}
+    ShardID(TableID table_id, ShardSeq shard_seq) : table_id(table_id), shard_seq(shard_seq) {}
 
-    std::string to_string() const { return fmt::format("{}:{}", table_id, shard_index); }
+    std::string to_string() const { return fmt::format("{}:{}", table_id, shard_seq); }
 
     bool operator==(const ShardID& other) const {
-        return table_id == other.table_id && shard_index == other.shard_index;
+        return table_id == other.table_id && shard_seq == other.shard_seq;
     }
 
     DEFINE_OPERATOR_NOT_EQUAL(ShardID)
@@ -52,7 +52,7 @@ struct ShardID {
 struct ShardIDHash {
     size_t operator()(const ShardID& key) const {
         size_t h1 = std::hash<TableID>{}(key.table_id);
-        size_t h2 = std::hash<ShardIndex>{}(key.shard_index);
+        size_t h2 = std::hash<ShardSeq>{}(key.shard_seq);
         return h1 ^ (h2 << 1);
     }
 };
@@ -62,19 +62,19 @@ using ShardKeyHash = ShardIDHash;
 
 struct ReplicaID {
     TableID table_id{-1};
-    ShardIndex shard_index{-1};
+    ShardSeq shard_seq{-1};
     ReplicaSeq replica_seq{-1};
 
     ReplicaID() = default;
-    ReplicaID(TableID table_id, ShardIndex shard_index, ReplicaSeq replica_seq)
-            : table_id(table_id), shard_index(shard_index), replica_seq(replica_seq) {}
+    ReplicaID(TableID table_id, ShardSeq shard_seq, ReplicaSeq replica_seq)
+            : table_id(table_id), shard_seq(shard_seq), replica_seq(replica_seq) {}
 
-    std::string to_string() const { return fmt::format("{}:{}:{}", table_id, shard_index, replica_seq); }
+    std::string to_string() const { return fmt::format("{}:{}:{}", table_id, shard_seq, replica_seq); }
 
-    ShardID get_shard_id() const { return ShardID{table_id, shard_index}; }
+    ShardID get_shard_id() const { return ShardID{table_id, shard_seq}; }
 
     bool operator==(const ReplicaID& other) const {
-        return table_id == other.table_id && shard_index == other.shard_index && replica_seq == other.replica_seq;
+        return table_id == other.table_id && shard_seq == other.shard_seq && replica_seq == other.replica_seq;
     }
 
     DEFINE_OPERATOR_NOT_EQUAL(ReplicaID)
@@ -83,7 +83,7 @@ struct ReplicaID {
 struct ReplicaIDHash {
     size_t operator()(const ReplicaID& key) const {
         size_t h1 = std::hash<TableID>{}(key.table_id);
-        size_t h2 = std::hash<ShardIndex>{}(key.shard_index);
+        size_t h2 = std::hash<ShardSeq>{}(key.shard_seq);
         size_t h3 = std::hash<ReplicaSeq>{}(key.replica_seq);
         return h1 ^ (h2 << 1) ^ (h3 << 2);
     }
@@ -173,7 +173,7 @@ struct ExpectedReplica {
 
     Status validate() const {
         RETURN_IF_INVALID_CONDITION(replica_id.table_id >= 0, "replica table id should be greater than or equal to 0")
-        RETURN_IF_INVALID_CONDITION(replica_id.shard_index >= 0,
+        RETURN_IF_INVALID_CONDITION(replica_id.shard_seq >= 0,
                                     "replica shard index should be greater than or equal to 0")
         RETURN_IF_INVALID_CONDITION(replica_id.replica_seq >= 0, "replica index should be greater than or equal to 0")
         return Status::OK();

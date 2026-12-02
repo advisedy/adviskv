@@ -69,12 +69,20 @@ Status project_leader_membership(MetaStoreTxn& txn, const HeartBeatReplicaInfo& 
                 info.replica_id.to_string(), info.term);
         return Status::OK();
     }
+
     MembershipObservedOr membership_observed_or;
     RETURN_IF_INVALID_STATUS(txn.get_membership_observed(group.shard_id, membership_observed_or))
     if (!should_accept_membership_report(membership_observed_or, info)) {
         return Status::OK();
     }
 
+    // 前面都是检测，
+    // 检测leader上报的full_membership是非空的
+    // 检测ReplicaGroup能够在Meta这边找到
+    // 检测这个replica id找到的ReplicaGroup里的desired members里面也会有这个replica id（即leader不被踢）
+    // 检测这个心跳上报的信息能够接收
+
+    // 找到每一个replica id对应的 member type，然后去修改对应的member type（这个字段是由leader上报的信息得到的）
     std::unordered_map<ReplicaID, RaftMemberType, ReplicaIDHash> types;
     types.reserve(info.full_membership.size());
     for (const RaftMember& member : info.full_membership) {
@@ -122,7 +130,6 @@ Status project_leader_membership(MetaStoreTxn& txn, const HeartBeatReplicaInfo& 
         RETURN_IF_INVALID_STATUS(txn.put_replica_observed(rid, observed))
     }
 
-    // 观测写 RuntimeData 不落盘，不然每轮 leader 心跳都要全量重写 meta.json。
     MembershipObserved membership_observed;
     membership_observed.term = info.term;
     membership_observed.leader = info.replica_id;
@@ -193,6 +200,7 @@ Status NodeService::heartbeat(const HeartBeatParam& param) {
     return Status::OK();
 }
 
+// 更新这个节点自身上报心跳带来的一些信息（和replica还没有关系）
 Status NodeService::update_node_heartbeat_(MetaStoreTxn& txn, const HeartBeatParam& param) {
     NodeOr node;
     RETURN_IF_INVALID_STATUS(txn.get_node(param.node_id, node))
@@ -213,6 +221,7 @@ Status NodeService::update_node_heartbeat_(MetaStoreTxn& txn, const HeartBeatPar
     return txn.put_node(*node);
 }
 
+// 更新心跳上报的replica的观测的值，如果这个replica是leader的话，就调用project_leader_membership
 Status NodeService::apply_reported_replicas_(MetaStoreTxn& txn, const HeartBeatParam& param) {
     for (const HeartBeatReplicaInfo& info : param.replica_list) {
         ReplicaID key = info.replica_id;
