@@ -38,6 +38,15 @@ target_link_libraries(storage PRIVATE
     adviskv_storage_lib
 )
 
+# 和 meta_test 一样：真实服务端二进制，只是多编进测试用的故障注入点。
+add_executable(storage_test
+    ${CMAKE_CURRENT_SOURCE_DIR}/main/main.cpp
+)
+
+target_link_libraries(storage_test PRIVATE
+    adviskv_storage_test_lib
+)
+
 
 add_library(adviskv_storage_lib
     ${STORAGE_LIB_SOURCES}

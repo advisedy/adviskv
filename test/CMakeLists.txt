@@ -197,3 +197,5 @@ add_adviskv_meta_gtest(meta_replica_group_membership_reconciler_test
 add_adviskv_meta_gtest(meta_index_test
     ${CMAKE_SOURCE_DIR}/test/meta/store/meta_index_test.cpp
 )
+
+add_subdirectory(e2e)

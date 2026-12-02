@@ -10,6 +10,7 @@
 #include "common/metrics/metrics.h"
 #include "common/pause_point.h"
 #include "storage/proto/codec.h"
+#include "storage/runtime/raft_partition.h"
 
 namespace adviskv::storage {
 
@@ -161,6 +162,9 @@ Status RaftTransport::send_install_snapshot_sync(const PeerMember& target, const
 
 Status RaftTransport::grpc_request_vote_(const PeerMember& target, const RequestVoteParam& param,
                                         RequestVoteResult& result) const {
+    if (testhook::raft_partitioned(param.from_replica_id, param.to_replica_id)) {
+        return Status::RPC_ERROR("raft link partitioned");
+    }
     rpc::RequestVoteRequest request;
     codec::encode(param, request);
 
@@ -189,6 +193,9 @@ Status RaftTransport::grpc_request_vote_(const PeerMember& target, const Request
 }
 
 Status RaftTransport::grpc_pre_vote_(const PeerMember& target, const PreVoteParam& param, PreVoteResult& result) const {
+    if (testhook::raft_partitioned(param.from_replica_id, param.to_replica_id)) {
+        return Status::RPC_ERROR("raft link partitioned");
+    }
     rpc::PreVoteRequest request;
     codec::encode(param, request);
 
@@ -218,6 +225,9 @@ Status RaftTransport::grpc_pre_vote_(const PeerMember& target, const PreVotePara
 
 Status RaftTransport::grpc_append_entries_(const PeerMember& target, const AppendEntriesParam& param,
                                           AppendEntriesResult& result) const {
+    if (testhook::raft_partitioned(param.from_replica_id, param.to_replica_id)) {
+        return Status::RPC_ERROR("raft link partitioned");
+    }
     rpc::AppendEntriesRequest request;
     codec::encode(param, request);
 
@@ -248,6 +258,9 @@ Status RaftTransport::grpc_append_entries_(const PeerMember& target, const Appen
 
 Status RaftTransport::grpc_install_snapshot_chunk_(const PeerMember& target, const InstallSnapshotParam& param,
                                                   InstallSnapshotResult& result) const {
+    if (testhook::raft_partitioned(param.from_replica_id, param.to_replica_id)) {
+        return Status::RPC_ERROR("raft link partitioned");
+    }
     rpc::InstallSnapshotRequest request;
     codec::encode(param, request);
 

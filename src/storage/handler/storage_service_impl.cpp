@@ -1,5 +1,8 @@
 #include "storage/handler/storage_service_impl.h"
 
+#include "common/crash_injection.h"
+#include "storage/runtime/raft_partition.h"
+
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -103,6 +106,10 @@ grpc::Status StorageServiceImpl::Put(grpc::ServerContext* context, const rpc::Pu
                 replica_id.table_id, replica_id.shard_index, request->key(), request->value(), status.msg());
     }
 
+    if (status.ok()) {
+        // 测试用：让这笔已提交的写在本进程回包前退出，验证「客户端没收到响应但值已经生效」。
+        testhook::crash_point_on_key("storage.put.after_commit", request->key());
+    }
     codec::status_to_base_rsp(response, status);
     return grpc::Status::OK;
 }
@@ -289,6 +296,11 @@ grpc::Status StorageServiceImpl::RequestVote(grpc::ServerContext* context, const
         return grpc::Status::OK;
     }
 
+    if (testhook::raft_partitioned(param.from_replica_id, param.to_replica_id)) {
+        codec::status_to_base_rsp(response, Status::RPC_ERROR("raft link partitioned"));
+        return grpc::Status::OK;
+    }
+
     LOG_DEBUG("[StorageService] RequestVote request, from:{}, to:{}, term:{}, last_log_index:{}, last_log_term:{}",
               param.from_replica_id.to_string(), param.to_replica_id.to_string(), param.term, param.last_log_index,
               param.last_log_term);
@@ -319,6 +331,11 @@ grpc::Status StorageServiceImpl::PreVote(grpc::ServerContext* context, const rpc
     Status status = codec::decode(*request, param);
     if (status.fail()) {
         codec::status_to_base_rsp(response, status);
+        return grpc::Status::OK;
+    }
+
+    if (testhook::raft_partitioned(param.from_replica_id, param.to_replica_id)) {
+        codec::status_to_base_rsp(response, Status::RPC_ERROR("raft link partitioned"));
         return grpc::Status::OK;
     }
 
@@ -360,6 +377,11 @@ grpc::Status StorageServiceImpl::AppendEntries(grpc::ServerContext* context, con
         return grpc::Status::OK;
     }
 
+    if (testhook::raft_partitioned(param.from_replica_id, param.to_replica_id)) {
+        codec::status_to_base_rsp(response, Status::RPC_ERROR("raft link partitioned"));
+        return grpc::Status::OK;
+    }
+
     AppendEntriesResult result;
     status = replica_manager_->handle_append_entries(param.to_replica_id, param, result);
     codec::status_to_base_rsp(response, status);
@@ -381,6 +403,11 @@ grpc::Status StorageServiceImpl::InstallSnapshot(grpc::ServerContext* context,
     Status status = codec::decode(*request, param);
     if (status.fail()) {
         codec::status_to_base_rsp(response, status);
+        return grpc::Status::OK;
+    }
+
+    if (testhook::raft_partitioned(param.from_replica_id, param.to_replica_id)) {
+        codec::status_to_base_rsp(response, Status::RPC_ERROR("raft link partitioned"));
         return grpc::Status::OK;
     }
 

@@ -282,6 +282,12 @@ class LocalCluster:
         self._stop_process(handle)
         self.processes.remove(handle)
 
+    def signal_service(self, name: str, sig: int) -> None:
+        handle = self._handle_by_name(name)
+        if handle is None:
+            raise RuntimeError(f"service is not running: {name}")
+        handle.process.send_signal(sig)
+
     def kill_service(self, name: str) -> None:
         handle = self._handle_by_name(name)
         if handle is None:

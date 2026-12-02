@@ -38,12 +38,6 @@ git submodule update --init --recursive
 ./scripts/build.sh
 ```
 
-To run Maelstrom tests, replace the setup command above with:
-
-```bash
-./scripts/setup.sh --with-maelstrom-test
-```
-
 Start a local cluster and open the `adviskvctl` shell:
 
 ```bash
@@ -118,13 +112,15 @@ Run C++ tests:
 ./scripts/run_test.sh
 ```
 
-The script builds and runs GoogleTest first. If Maelstrom and its test adapter are available, it also runs a fault-free 3-node Raft test followed by a 5-node network-partition stress test. Maelstrom tests are skipped when it is not installed. Use `./scripts/setup.sh --with-maelstrom-test` to prepare the optional environment.
+The script builds and runs GoogleTest.
 
-Run Python E2E tests:
+Run real-cluster tests:
 
 ```bash
 ./scripts/e2e_pytest.sh
 ```
+
+See [test/e2e/README.md](test/e2e/README.md) for details.
 
 Generate a coverage report:
 
@@ -155,8 +151,8 @@ conf/       configuration files
 proto/      gRPC / Protobuf definitions
 scripts/    build, test, demo and benchmark scripts
 src/        Meta / Storage / SDK and common modules
-tools/      adviskvctl, E2E client, benchmark client, Storage client
-test/       GoogleTest and Python E2E tests
+tools/      adviskvctl, benchmark client, Storage client
+test/       GoogleTest; test/e2e holds real-cluster tests (driver/ + history_check/)
 docs/       design documents, version notes and benchmarks
 ```
 

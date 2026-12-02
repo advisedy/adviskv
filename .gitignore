@@ -13,8 +13,6 @@ logs/
 example/
 
 
-tools/maelstrom_raft/store/
-third_party/maelstrom/
 
 .vscode/
 .clangd

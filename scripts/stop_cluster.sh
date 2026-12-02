@@ -56,6 +56,8 @@ kill_group() {
 }
 
 kill_group "meta" "meta"
+kill_group "meta" "meta_test"
 kill_group "storage" "storage"
+kill_group "storage" "storage_test"
 
 echo "cluster processes stopped"

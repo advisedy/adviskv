@@ -42,5 +42,26 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
+      - name: Setup Go for Porcupine E2E
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.25.x'
+          cache-dependency-path: test/e2e/history_check/go.sum
+
+      - name: Test the history checker
+        working-directory: test/e2e/history_check
+        run: go test -mod=readonly ./...
+
       - name: E2E
-        run: ./scripts/e2e_pytest.sh -q
+        run: ./scripts/e2e_pytest.sh -q --basetemp=build/pytest
+
+      - name: Upload Porcupine E2E diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linearizability-history
+          if-no-files-found: ignore
+          path: |
+            build/pytest/**/history.jsonl
+            build/pytest/**/fault.json
+            build/pytest/**/e2e_client.log

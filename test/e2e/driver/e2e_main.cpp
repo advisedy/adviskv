@@ -9,6 +9,7 @@
 #include "cases/follower_log_catchup_case.h"
 #include "cases/follower_snapshot_catchup_case.h"
 #include "cases/leader_failover_case.h"
+#include "cases/linearizability_case.h"
 #include "cases/many_tables_create_drop_case.h"
 #include "cases/meta_crash_recovery_case.h"
 #include "cases/restart_persistence_case.h"
@@ -56,8 +57,19 @@ bool parse_options(int argc, char** argv, std::string* conf_file, adviskv::e2e::
     parser.add_int32("key_count", options->key_count);
     parser.add_int32("table_count", options->table_count);
     parser.add_int32("concurrency", options->concurrency);
+    parser.add_int32("key_space", options->key_space);
+    parser.add_int32("op_interval_ms", options->op_interval_ms);
     parser.add_int32("timeout_ms", options->timeout_ms);
     parser.add_int32("poll_interval_ms", options->poll_interval_ms);
+    parser.add_string("history_path", options->history_path);
+    parser.add_string("stop_file", options->stop_file);
+    parser.add_int32("replica_port", options->replica_port);
+    parser.add_string("key", options->key);
+    parser.add_string("value", options->value);
+    parser.add_string("replica_op", options->replica_op);
+    parser.add_int32("sdk_max_retries", options->sdk_max_retries);
+    parser.add_int32("sdk_write_timeout_ms", options->sdk_write_timeout_ms);
+    parser.add_int32("sdk_read_timeout_ms", options->sdk_read_timeout_ms);
     return parser.parse(argc, argv);
 }
 
@@ -86,6 +98,13 @@ bool run_case(const adviskv::e2e::Options& options) {
     RUN_CASE("create_table_crash_after_persist_verify", adviskv::e2e::run_create_table_crash_after_persist_verify_case)
     RUN_CASE("leader_failover_seed", adviskv::e2e::run_leader_failover_seed_case)
     RUN_CASE("leader_failover_verify", adviskv::e2e::run_leader_failover_verify_case)
+    RUN_CASE("linearizability", adviskv::e2e::run_linearizability_case)
+    RUN_CASE("prepare_table_only", adviskv::e2e::run_prepare_table_case)
+    RUN_CASE("route_dump", adviskv::e2e::run_route_dump_case)
+    RUN_CASE("history_put", adviskv::e2e::run_history_put_case)
+    RUN_CASE("history_get", adviskv::e2e::run_history_get_case)
+    RUN_CASE("replica_probe", adviskv::e2e::run_replica_probe_case)
+    RUN_CASE("linearizability_probe", adviskv::e2e::run_linearizability_probe)
     RUN_CASE("follower_log_catchup_prepare", adviskv::e2e::run_follower_log_catchup_prepare_case)
     RUN_CASE("follower_log_catchup_write_gap", adviskv::e2e::run_follower_log_catchup_write_gap_case)
     RUN_CASE("follower_log_catchup_verify", adviskv::e2e::run_follower_log_catchup_verify_case)

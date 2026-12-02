@@ -22,6 +22,7 @@ META_PORT = 50048
 STORAGE_BASE_PORT = 50050
 STORAGE_COUNT = 3
 DEFAULT_REPLICA_COUNT = 3
+DEFAULT_SHARD_COUNT = 1
 DEFAULT_ZONE = "dc1"
 DEFAULT_RESOURCE_POOL = "default"
 DEFAULT_TIMEOUT_MS = 60000
@@ -34,7 +35,7 @@ LOG_DIR = E2E_DIR / "logs"
 
 
 def build_e2e_targets() -> None:
-    build_targets("meta meta_test storage e2e_client")
+    build_targets("meta meta_test storage storage_test e2e_client")
 
 
 def clean_data_dirs() -> None:
@@ -143,7 +144,7 @@ def e2e_service_specs(
             ServiceSpec(
                 name,
                 [
-                    str(BIN_DIR / "storage"),
+                    str(BIN_DIR / "storage_test"),
                     f"--conf={CONF_DIR / f'{name}.yaml'}",
                 ],
                 LOCALHOST,
@@ -213,23 +214,35 @@ class AdvisKVCluster(LocalCluster):
     def assert_service_stopped(self, name: str, timeout_s: float = 10.0) -> None:
         assert self.wait_service_stopped(name, timeout_s=timeout_s), name
 
-    def run_client(self, *args: str) -> subprocess.CompletedProcess:
-        env = os.environ.copy()
-        env.setdefault("FORCE_COLOR", "1")
-        command = [
+    def _client_command(self, *args: str, shard_count: Optional[int] = None,
+                        timeout_ms: Optional[int] = None) -> list[str]:
+        return [
             str(BIN_DIR / "e2e_client"),
             f"--conf={CONF_DIR / 'e2e_client.yaml'}",
             f"--meta_host={LOCALHOST}",
             f"--meta_port={META_PORT}",
             f"--zone={DEFAULT_ZONE}",
             f"--resource_pool={DEFAULT_RESOURCE_POOL}",
-            "--shard_count=1",
+            f"--shard_count={shard_count if shard_count is not None else DEFAULT_SHARD_COUNT}",
             f"--replica_count={self.default_replica_count}",
-            f"--timeout_ms={DEFAULT_TIMEOUT_MS}",
+            f"--timeout_ms={timeout_ms if timeout_ms is not None else DEFAULT_TIMEOUT_MS}",
             f"--poll_interval_ms={DEFAULT_POLL_INTERVAL_MS}",
             *args,
         ]
-        return run_and_tee(command, env)
+
+    def run_client(self, *args: str, shard_count: Optional[int] = None,
+                   timeout_ms: Optional[int] = None) -> subprocess.CompletedProcess:
+        env = os.environ.copy()
+        env.setdefault("FORCE_COLOR", "1")
+        return run_and_tee(self._client_command(*args, shard_count=shard_count, timeout_ms=timeout_ms), env)
+
+    def start_client(self, *args: str, log_path: Path, shard_count: Optional[int] = None,
+                     timeout_ms: Optional[int] = None) -> subprocess.Popen:
+        """Start the same client in the background; the caller owns its lifetime."""
+        with log_path.open("w", encoding="utf-8") as log:
+            return subprocess.Popen(
+                self._client_command(*args, shard_count=shard_count, timeout_ms=timeout_ms), cwd=ROOT_DIR,
+                stdout=log, stderr=subprocess.STDOUT)
 
     def run_case(self,
                  *,
@@ -240,7 +253,8 @@ class AdvisKVCluster(LocalCluster):
                  replica_count: Optional[int] = None,
                  table_count: Optional[int] = None,
                  concurrency: Optional[int] = None,
-                 timeout_ms: Optional[int] = None) -> subprocess.CompletedProcess:
+                 timeout_ms: Optional[int] = None,
+                 shard_count: Optional[int] = None) -> subprocess.CompletedProcess:
         args = [
             f"--db={db}",
             f"--table={table}",
@@ -254,9 +268,7 @@ class AdvisKVCluster(LocalCluster):
             args.append(f"--concurrency={concurrency}")
         if case is not None:
             args.insert(0, f"--case={case}")
-        if timeout_ms is not None:
-            args.append(f"--timeout_ms={timeout_ms}")
-        return self.run_client(*args)
+        return self.run_client(*args, shard_count=shard_count, timeout_ms=timeout_ms)
 
 
 def run_e2e_client(*args: str) -> subprocess.CompletedProcess:

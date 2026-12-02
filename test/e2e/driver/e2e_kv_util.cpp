@@ -80,6 +80,15 @@ sdk::KVClient make_kv_client(const Options& options) {
     conf.meta_host = options.meta_host;
     conf.meta_port = options.meta_port;
     conf.rpc_timeout_ms = options.sdk_rpc_timeout_ms;
+    if (options.sdk_max_retries >= 0) {
+        conf.max_retries = options.sdk_max_retries;
+    }
+    if (options.sdk_write_timeout_ms > 0) {
+        conf.write_timeout_ms = options.sdk_write_timeout_ms;
+    }
+    if (options.sdk_read_timeout_ms > 0) {
+        conf.read_timeout_ms = options.sdk_read_timeout_ms;
+    }
     conf.log.level = options.sdk_log_level;
     if (options.enable_sdk_log_callback) {
         conf.log.callback = [](sdk::LogLevel level, std::string_view message) {

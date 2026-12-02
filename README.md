@@ -38,12 +38,6 @@ git submodule update --init --recursive
 ./scripts/build.sh
 ```
 
-如果需要运行 Maelstrom 测试，把上面的 setup 命令替换为：
-
-```bash
-./scripts/setup.sh --with-maelstrom-test
-```
-
 启动本地集群并打开 `adviskvctl`：
 
 ```bash
@@ -122,13 +116,15 @@ SDK → RouteCache → Storage Leader
 ./scripts/run_test.sh
 ```
 
-脚本先构建并运行 GoogleTest。如果检测到 Maelstrom 和对应测试程序，还会运行一个无故障的 3 节点 Raft 测试，再运行一个 5 节点网络分区压力测试；未安装时跳过 Maelstrom。可以通过 `./scripts/setup.sh --with-maelstrom-test` 准备可选环境。
+脚本会先构建，然后跑 GoogleTest。
 
-运行 Python E2E 测试：
+运行真实集群测试：
 
 ```bash
 ./scripts/e2e_pytest.sh
 ```
+
+详见 [test/e2e/README.md](test/e2e/README.md)。
 
 生成覆盖率报告：
 
@@ -159,8 +155,8 @@ conf/       配置文件
 proto/      gRPC / Protobuf 定义
 scripts/    构建、测试、demo 和 benchmark 脚本
 src/        Meta / Storage / SDK 与通用模块
-tools/      adviskvctl、E2E 客户端、benchmark 客户端、Storage 客户端
-test/       GoogleTest 和 Python E2E 测试
+tools/      adviskvctl、benchmark 客户端、Storage 客户端
+test/       GoogleTest；test/e2e 是真实集群测试（driver/ 发请求，history_check/ 判历史）
 docs/       设计文档、版本说明与 benchmark
 ```
 
@@ -173,4 +169,3 @@ docs/       设计文档、版本说明与 benchmark
 - 坏副本替换过程中，原副本恢复时仍可能优先移除新副本
 - 暂不支持分片分裂、动态副本迁移与自动负载均衡
 - Meta 目前仍是单进程，不是控制面高可用。
-
