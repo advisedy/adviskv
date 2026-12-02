@@ -65,3 +65,4 @@ jobs:
             build/pytest/**/history.jsonl
             build/pytest/**/fault.json
             build/pytest/**/e2e_client.log
+            build/e2e_test/logs/**

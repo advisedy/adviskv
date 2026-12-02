@@ -86,6 +86,9 @@ def test_majority_keeps_linearizable_while_old_leader_is_partitioned(
         assert put_probe.returncode == 0, put_probe.stdout
         line = " ".join(PROBE_RE.findall(strip_ansi(put_probe.stdout)))
         assert line, put_probe.stdout
+        # 先确认这个副本还活着：连不上说明进程/网络不通，那是"没测到"，
+        # 不是"少数派正确地拒绝了写"，两者不能混为一谈。
+        assert "unreachable=true" not in line, line
         assert "ok=true" not in line, line
 
         majority_value = "majority-written-value"
@@ -99,6 +102,8 @@ def test_majority_keeps_linearizable_while_old_leader_is_partitioned(
         assert get_probe.returncode == 0, get_probe.stdout
         get_line = " ".join(PROBE_RE.findall(strip_ansi(get_probe.stdout)))
         assert get_line, get_probe.stdout
+        # 同上：副本得还在，否则这次读根本没读到东西。
+        assert "unreachable=true" not in get_line, get_line
         assert f"value={majority_value}" not in get_line, get_line
     finally:
         for service in storage_services():

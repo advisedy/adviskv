@@ -50,6 +50,10 @@ bool get_replica_state_for_test(const Endpoint& endpoint, TableID table_id,
     }
 
     state->exists = response.exists();
+    if (state->exists && !codec::decode(response.replica_id(), state->replica_id)) {
+        *error = "replica id in TestGetReplicaState response is not valid";
+        return false;
+    }
     if (!is_valid_enum_value<ReplicaRole>(response.role())) {
         *error = "replica role is not valid";
         return false;
@@ -100,6 +104,10 @@ bool get_route_replica_states_for_test(E2EContext* context, const Key& key,
                                     states->route.shard_id.table_id,
                                     states->route.shard_id.shard_index, context->options(),
                                     &states->leader_state, error)) {
+        return false;
+    }
+    if (!states->leader_state.exists) {
+        *error = "leader replica not found on its node";
         return false;
     }
     return true;

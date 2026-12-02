@@ -1,5 +1,6 @@
 #include "cases/linearizability_case.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
@@ -31,6 +32,10 @@ namespace adviskv::e2e {
 namespace {
 
 constexpr char kProbeKey[] = "history-key-0";
+
+// 探针等目标节点把副本建起来的时间上限。节点重启后要重新创建副本，
+// 探针跑得早的话得等一会儿，不然会误判成"这个节点上没有副本"。
+constexpr int32_t kProbeReplicaReadyTimeoutMs = 15000;
 
 int64_t monotonic_ns() {
     // 和 pytest 的故障时间戳用同一个时钟，才能区分请求在哪个阶段发起。
@@ -290,41 +295,58 @@ bool run_replica_probe_case(const Options& options) {
         return false;
     }
     E2EContext context(options);
+    const Endpoint target{"127.0.0.1", options.replica_port};
     ShardRoute route;
-    std::string error;
-    if (!get_route(&context, options.key, &route, &error)) {
-        print_fail("replica probe", error);
-        return false;
-    }
-    const RouteReplica* target = nullptr;
-    for (const RouteReplica& replica : route.replicas) {
-        if (replica.endpoint.port == options.replica_port) {
-            target = &replica;
-            break;
-        }
-    }
-    if (target == nullptr) {
-        print_fail("replica probe", fmt::format("port {} is not a replica of key {}", options.replica_port,
-                                                options.key));
+    ReplicaState state;
+    std::string last_error;
+    Options ready_options = options;
+    ready_options.timeout_ms = std::max<int32_t>(options.timeout_ms, kProbeReplicaReadyTimeoutMs);
+    const bool ready = eventually(
+        "probe replica ready", ready_options,
+        [&]() {
+            std::string error;
+            if (!get_route(&context, options.key, &route, &error)) {
+                return CheckResult::fail(error);
+            }
+            if (!get_replica_state_for_test(target, route.shard_id.table_id, route.shard_id.shard_index,
+                                            options, &state, &error)) {
+                return CheckResult::fail(error);
+            }
+            if (!state.exists) {
+                return CheckResult::fail(
+                    fmt::format("{} does not host a replica of table_id={}, shard_index={}", target.to_string(),
+                                route.shard_id.table_id, route.shard_id.shard_index));
+            }
+            if (state.status != StorageReplicaStatus::READY) {
+                return CheckResult::fail(fmt::format("{} not ready: status={}", target.to_string(),
+                                                     static_cast<int32_t>(state.status)));
+            }
+            return CheckResult::pass(target.to_string());
+        },
+        &last_error);
+    if (!ready) {
+        print_fail("replica probe", last_error);
         return false;
     }
 
-    const std::string address = fmt::format("{}:{}", target->endpoint.ip, target->endpoint.port);
-    auto channel = grpc::CreateChannel(address, grpc::InsecureChannelCredentials());
+    auto channel = grpc::CreateChannel(target.to_string(), grpc::InsecureChannelCredentials());
     auto stub = rpc::StorageService::NewStub(channel);
     grpc::ClientContext client_context;
     client_context.set_deadline(std::chrono::system_clock::now() + Milliseconds(options.timeout_ms));
 
     if (options.replica_op == "put") {
         rpc::PutRequest request;
-        codec::encode(target->replica_id, *request.mutable_replica_id());
+        codec::encode(state.replica_id, *request.mutable_replica_id());
         request.set_key(options.key);
         request.set_value(options.value);
         request.set_request_id(fmt::format("probe-put-{}", monotonic_ns()));
         rpc::PutResponse response;
         const grpc::Status grpc_status = stub->Put(&client_context, request, &response);
         if (!grpc_status.ok()) {
-            fmt::print("[ REPLICA_PROBE ] op=put grpc_code={} ok=false\n",
+            // 连不上，说明这个副本的进程/网络不通，和"副本活着但拒绝了写"是两回事。
+            // 打个标记出来，用例才能把两者分开——不然节点直接挂了也会被当成
+            // "少数派正确地拒绝了写"而蒙混过关。
+            fmt::print("[ REPLICA_PROBE ] op=put grpc_code={} ok=false unreachable=true\n",
                        static_cast<int32_t>(grpc_status.error_code()));
             return true;
         }
@@ -334,12 +356,12 @@ bool run_replica_probe_case(const Options& options) {
     }
 
     rpc::GetRequest request;
-    codec::encode(target->replica_id, *request.mutable_replica_id());
+    codec::encode(state.replica_id, *request.mutable_replica_id());
     request.set_key(options.key);
     rpc::GetResponse response;
     const grpc::Status grpc_status = stub->Get(&client_context, request, &response);
     if (!grpc_status.ok()) {
-        fmt::print("[ REPLICA_PROBE ] op=get grpc_code={} ok=false\n",
+        fmt::print("[ REPLICA_PROBE ] op=get grpc_code={} ok=false unreachable=true\n",
                    static_cast<int32_t>(grpc_status.error_code()));
         return true;
     }

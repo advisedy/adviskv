@@ -446,13 +446,14 @@ grpc::Status StorageServiceImpl::TestGetReplicaState(grpc::ServerContext* contex
     auto replica = replica_manager_->get_replica_view_by_shard(shard_id);
     if (!replica) {
         response->set_exists(false);
-        codec::status_to_base_rsp(response, Status::ERROR("replica not found"));
+        codec::status_to_base_rsp(response, Status::OK());
         return grpc::Status::OK;
     }
 
     const ReplicaView& res = *replica;
     codec::status_to_base_rsp(response, Status::OK());
     response->set_exists(true);
+    codec::encode(res.replica_id, *response->mutable_replica_id());
     response->set_role(static_cast<int32_t>(replica->role));
     response->set_status(static_cast<int32_t>(replica->status));
     response->set_current_term(res.current_term);

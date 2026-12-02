@@ -15,6 +15,7 @@ class E2EContext;
 
 struct ReplicaState {
     bool exists = false;
+    ReplicaID replica_id;
     ReplicaRole role = ReplicaRole::FOLLOWER;
     StorageReplicaStatus status = StorageReplicaStatus::INITIALIZING;
     Term current_term = 0;

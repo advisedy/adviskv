@@ -141,6 +141,7 @@ message TestGetReplicaStateResponse {
   int64 last_applied = 7;
   int64 snapshot_index = 8;
   int64 snapshot_term = 9;
+  adviskv.pb.ReplicaID replica_id = 10;
 }
 
 service StorageService {
