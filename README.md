@@ -4,7 +4,7 @@
 
 库表管理 · 哈希区间分片 · Raft 复制 · 副本数调整 · 持久化与故障恢复
 
-![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=c%2B%2B&logoColor=white)![CI](https://github.com/advisedy/adviskv/actions/workflows/ci.yml/badge.svg)![MIT License](https://img.shields.io/badge/License-MIT-green.svg)![Recommended environment: Linux (Ubuntu 24.04)](https://img.shields.io/badge/Recommended-Linux%20%7C%20Ubuntu%2024.04-2ea44a)![Status v0.1.0](https://img.shields.io/badge/Status-v0.1.0-blue)
+![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=c%2B%2B&logoColor=white)![CI](https://github.com/advisedy/adviskv/actions/workflows/ci.yml/badge.svg)![MIT License](https://img.shields.io/badge/License-MIT-green.svg)![Recommended environment: Linux (Ubuntu 24.04)](https://img.shields.io/badge/Recommended-Linux%20%7C%20Ubuntu%2024.04-2ea44a)![Status v0.1.1](https://img.shields.io/badge/Status-v0.1.1-blue)
 
 [English](README.en.md) · [快速开始](#快速开始) · [设计博客](#设计博客) · [Benchmark](#基准测试) · [当前限制](#当前限制)
 
@@ -12,7 +12,7 @@
 
 ## 项目简介
 
-AdvisKV 是 C++17 分布式 Key-Value 存储系统，一个小而完整的分布式KV，当前版本是 v0.1.9。
+AdvisKV 是 C++17 分布式 Key-Value 存储系统，一个小而完整的分布式KV，当前版本是 v0.1.1。
 
 数据按 `db + table + key` 组织。Meta 负责库表和集群管理，Storage 存储数据，客户端通过 SDK 访问。
 
@@ -144,7 +144,7 @@ SDK → RouteCache → Storage Leader
 
 - [接口规范](docs/接口规范.md)：Meta、Storage 和 SDK 的 RPC 与调用语义；最新接口定义见 `proto/` 和 `src/sdk/client.h`。
 - [配置](conf/README.md)：`conf/` 与 `build/demo|unit_test|e2e_test|bench` 路径说明。
-- [v0.1.0 版本说明](docs/版本.md)：版本能力摘要与后续计划。
+- [版本说明](docs/版本.md)：各版本的能力摘要与后续计划。
 - [v0.1.0 历史 Benchmark](docs/v0.1.0/benchmark/README.md)：原始运行环境和结果说明。
 - [v0.1.0 SDK 重试验收](docs/v0.1.0/retry.md)：历史写请求重试和 Leader 故障切主验收结果。
 

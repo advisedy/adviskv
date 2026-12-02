@@ -4,7 +4,7 @@
 
 Database and table management · Hash-range sharding · Raft replication · Replica-count changes · Persistence and failure recovery
 
-![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=c%2B%2B&logoColor=white) ![CI](https://github.com/advisedy/adviskv/actions/workflows/ci.yml/badge.svg) ![MIT License](https://img.shields.io/badge/License-MIT-green.svg) ![Recommended environment: Linux (Ubuntu 24.04)](https://img.shields.io/badge/Recommended-Linux%20%7C%20Ubuntu%2024.04-2ea44a) ![Status v0.1.0](https://img.shields.io/badge/Status-v0.1.0-blue)
+![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C?logo=c%2B%2B&logoColor=white) ![CI](https://github.com/advisedy/adviskv/actions/workflows/ci.yml/badge.svg) ![MIT License](https://img.shields.io/badge/License-MIT-green.svg) ![Recommended environment: Linux (Ubuntu 24.04)](https://img.shields.io/badge/Recommended-Linux%20%7C%20Ubuntu%2024.04-2ea44a) ![Status v0.1.1](https://img.shields.io/badge/Status-v0.1.1-blue)
 
 [中文](README.md) · [Quick Start](#quick-start) · [Design Blog](#design-blog) · [Benchmark](#benchmark) · [Current Limitations](#current-limitations)
 
@@ -12,7 +12,7 @@ Database and table management · Hash-range sharding · Raft replication · Repl
 
 ## Overview
 
-AdvisKV is a small but complete distributed Key-Value storage system written in C++17. The current version is v0.2.0.
+AdvisKV is a small but complete distributed Key-Value storage system written in C++17. The current version is v0.1.1.
 
 Data is organized as `db + table + key`. Meta manages databases, tables, and the cluster; Storage stores data; clients access it through the SDK.
 
@@ -140,7 +140,7 @@ Generate a coverage report:
 
 - [Interface specification](docs/接口规范.md): remote procedure call (RPC) and SDK semantics for Meta and Storage; see `proto/` and `src/sdk/client.h` for the latest definitions (Chinese).
 - [Configuration](conf/README.md): configuration files under `conf/` and run directories under `build/demo|unit_test|e2e_test|bench`.
-- [v0.1.0 version notes](docs/版本.md): feature summary and follow-up plans (Chinese).
+- [Version notes](docs/版本.md): feature summary and follow-up plans per version (Chinese).
 - [v0.1.0 historical benchmark](docs/v0.1.0/benchmark/README.md): original test environment and results.
 - [v0.1.0 SDK retry acceptance report](docs/v0.1.0/retry.md): historical write-retry and leader-failover test results.
 
